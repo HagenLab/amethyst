@@ -24,8 +24,11 @@ every "supported" below is "the code/docs say so", not "verified on device".
   `protocol`, `application`, `capabilities` (batching, cancellable jobs,
   `event_delivery:"poll"`, installer sessions, ...). `system.schema.get`
   describes methods; `system.ping` is a liveness check.
-- Methods ending in `.start` return `{job:{id,state,...}}` immediately. Poll
-  `jobs.get` / `jobs.events {job_id, after, wait_ms<=30000}`; states
+- Methods ending in `.start` return `{job:{id,state,...}}` immediately, with
+  one exception: `nexus.auth.login.start` returns `{login:{...}}` and no job
+  (the OAuth flow is outside the job queue; read its state with
+  `nexus.auth.get`, manual fallback `nexus.auth.login.submit_code`). Poll
+  `jobs.get {job_id}` / `jobs.events {job_id, after, wait_ms<=30000}`; states
   `queued|running|waiting_for_input|succeeded|failed|cancelled` (+`interrupted`
   from history). Final `result`/`error` come from `jobs.get`.
 - Plain (non-`.start`) methods answer directly (`mods.list`, `downloads.list`,
@@ -33,9 +36,24 @@ every "supported" below is "the code/docs say so", not "verified on device".
 - Errors: JSON-RPC `error.data.name` is the stable key (`game_not_found`,
   `operation_in_progress`, `nexus_premium_required`, `installer_choices_required`,
   ...); job failures are stored on the job.
-- **Only one job may be queued/running per process**; a second job-producing
-  call returns `operation_in_progress`. `jobs.events` with `wait_ms` blocks the
-  sequential request loop. On stdin EOF the service drains accepted jobs.
+- **Only one job may be queued/running per process.** Handlers that call
+  `_require_idle_state()` (most mutating and Nexus/provider `.start` methods,
+  including everything the Mods tab needs in §2 except the items below) return
+  `operation_in_progress` while another job is active. Some job-producing
+  `.start` handlers do not make that check and queue behind the active job
+  instead: `installers.sessions.open.start`, `installers.sessions.resume.start`,
+  `mods.conflicts.overview.start`, `mods.conflicts.inspect.batch.start`,
+  `mods.files.get.start`/`.edit.start`, `mods.rollback.get.start`/`.start`,
+  `mods.layout.plan.start`/`.apply.start`,
+  `mods.properties.get.batch.start`/`.set.batch.start`,
+  `profiles.storage.get.start`, `profiles.backups.*.start`, `saves.*.start`,
+  `tools.reshade.*.start`, `tools.script_extender.*.start`,
+  `wabbajack.preflight.start`, `wabbajack.install.start`. The plugin should
+  still serialize them itself. `jobs.events` with `wait_ms` blocks the
+  sequential request loop. On stdin EOF `run_stdio` calls `service.close()`,
+  which first `disconnect()`s (cancelling client-bound jobs such as installer
+  sessions/requests and manual-interactive downloads), then waits for the
+  remaining non-client-bound jobs to finish.
 - Closing the service leaves a launched game running; job history persists
   under the config dir (`headless/jobs`), live jobs do not survive a restart.
 - Mutations are rejected with `operation_in_progress` while a managed launch of
@@ -50,11 +68,11 @@ configure).
 | Mods-tab need | Methods | Notes |
 | --- | --- | --- |
 | Setup / discovery | `games.list`, `games.get`, `games.installations.list.start`, `games.configure.start {game, game_path, [staging_path, deploy_mode, prefix_path, ...]}`, `profiles.list`, `profiles.create.start`, `profiles.select.start` | Scans Steam/Heroic/Lutris/Bottles; configure creates `profiles/default`. |
-| **Browse** | `nexus.auth.login.start {open_browser}` (+`.submit_code`, `nexus.auth.get`), `nexus.mods.filters.start`, `nexus.mods.search.start {game, mode: browse\|name\|author\|uploader_id\|trending, query, sort, limit<=50, offset, categories, filters}`, `nexus.mods.get.start {game, mod_id}`, `nexus.mods.files.start`, `nexus.files.get.start`; `nexus.collections.search/get`; `thunderstore.packages.*`, `modio.*`, `hexium.*` (per-game opt-in) | Jobs. Needs Nexus OAuth. No total count (stop on a short page). Search is by Nexus domain, taken from the game handler. |
+| **Browse** | `nexus.auth.login.start {open_browser}` (returns `{login}`, not a job; + `nexus.auth.login.submit_code`, `nexus.auth.get`), `nexus.mods.filters.start`, `nexus.mods.search.start {game, mode: browse\|name\|author\|uploader_id\|trending, query, sort, limit<=50, offset, categories, filters}`, `nexus.mods.get.start {game, mod_id}`, `nexus.mods.files.start`, `nexus.files.get.start`; `nexus.collections.search.start`, `nexus.collections.get.start`; `thunderstore.packages.*`, `modio.*`, `hexium.*` (per-game opt-in) | Jobs (except `nexus.auth.login.start`). Needs Nexus OAuth. No total count (stop on a short page). Search is by Nexus domain, taken from the game handler. |
 | **Download** | `nexus.download.start {game, mod_id, file_id}` (Premium) or `{game, nxm_url}` (free), `nexus.download.manual.start` (browser handoff, returns `browser_url`), `jobs.pause/resume/cancel`, `downloads.interrupted.*`, `downloads.list` | Downloads never auto-install. Free accounts need an `nxm://` URL or the manual handoff. |
-| **Install** | `downloads.inspect.start`, `downloads.install.start {game, profile, archive_id\|archive_path, [name, if_exists, installer_policy, fomod_selections, bain_selected, ...]}`, `installers.sessions.open/get/update/image.get/install.start/close` (interactive FOMOD wizard), `installers.requests.get/submit` (questions during a running job) | Non-interactive default policy is `reject`: FOMOD/BAIN returns `installer_choices_required` with choices. |
-| **Enable** | `mods.list {game, profile}`, `mods.set_enabled.start {changes:[{name,enabled}]}` | Batch is validated first; updates `modlist.txt`, plugin files and filegraph; **does not deploy**. |
-| **Reorder** | `mods.move.start {mods, position:{before\|after: anchor}}`, `mods.groups.get/edit.start`, `separators.*`, `mods.layout.plan/apply.start`; plugin games: `plugins.list.start`, `plugins.move.start`, `plugins.set_enabled.start`, `plugins.sort.start` (LOOT) | Priority is expressed by anchor, not by index; `mods.list` returns `index` and `priority`. Does not deploy. |
+| **Install** | `downloads.inspect.start`, `downloads.install.start {game, profile, archive_id\|archive_path, [name, if_exists, installer_policy, fomod_selections, bain_selected, ...]}`, `installers.sessions.open.start`, `installers.sessions.get/update/image.get`, `installers.sessions.install.start`, `installers.sessions.close` (interactive FOMOD wizard), `installers.requests.get/submit` (questions during a running job) | Non-interactive default policy is `reject`: FOMOD/BAIN returns `installer_choices_required` with choices. |
+| **Enable** | `mods.list {game, profile}`, `mods.set_enabled.start {game, profile, changes:[{name,enabled}]}` | Batch is validated first; updates `modlist.txt`, plugin files and filegraph; **does not deploy**. |
+| **Reorder** | `mods.move.start {game, profile, mods, position:{before\|after: anchor}}`, `mods.groups.get/edit.start`, `separators.*`, `mods.layout.plan/apply.start`; plugin games: `plugins.list.start`, `plugins.move.start`, `plugins.set_enabled.start`, `plugins.sort.start` (LOOT) | Priority is expressed by anchor, not by index; `mods.list` returns `index` and `priority`. Does not deploy. |
 | **Deploy** | `deploy.start {game, profile, options:{root_folder_enabled, backup}}` | Job; read `result` via `jobs.get`. Conflicts via `mods.conflicts.overview.start`. |
 | **Restore** | `restore.start {game, profile}` | Restores the *last deployed* profile, then loads `profile`. |
 | Launch (adjacent) | `launch.start`, `launch.get`, `launch.stop` | Only after `deploy.start` for the same profile; never deploys implicitly. |
@@ -80,7 +98,7 @@ details, not missing verbs.
 | # | Gap | Impact | Proposed handling |
 | --- | --- | --- | --- |
 | G1 | No daemon/socket; the plugin must own a long-lived child process on stdio | Process lifetime, restart and crash recovery fall to the plugin; live jobs are lost on restart (history is retained, state `interrupted`) | Plugin supervises one child, re-reads `mods.list`/`jobs.history` after restart. |
-| G2 | One job at a time; `jobs.events` long-poll blocks the loop | A download blocks enable/reorder/deploy writes; UI must serialize | Queue in the plugin; poll `jobs.get` with short `wait_ms` (<= ~1s) so reads/cancels stay responsive. |
+| G2 | One job at a time; `jobs.events` long-poll blocks the loop | A download blocks enable/reorder/deploy writes; UI must serialize | Queue in the plugin; poll `jobs.events` with short `wait_ms` (<= ~1s) and read the final state via `jobs.get {job_id}` (which takes no `wait_ms`) so reads/cancels stay responsive. |
 | G3 | Polling only; no push events | Progress needs a timer | Poll with `after`. |
 | G4 | **Nothing receives `nxm://` headlessly** (see §6) | Free-account one-click downloads cannot reach `nexus.download.start` | Plugin registers its own `x-scheme-handler/nxm` and forwards the URL; or use `nexus.download.manual.start`. |
 | G5 | Free Nexus accounts cannot direct-download | Premium-only automatic download | Document; NXM or manual handoff otherwise. |
@@ -180,7 +198,7 @@ attribution in generated manifests.
 | Feature | Status | Evidence / caveats |
 | --- | --- | --- |
 | **FOMOD** | **Partial** | XML FOMOD fully supported: non-interactive (`fomod_selections`, `installer_policy:"defaults"`) and interactive (`installers.sessions.*`, with images, conditional steps, saved drafts). **Scripted (C#) FOMOD and unparseable XML are not supported**; only an explicit verbatim fallback exists. Pure Python, so no platform dependency. |
-| **LOOT** | **Partial** | libloot Python binding (`src/LOOT`, pinned to 0.29.8 in AppImage builds); `plugins.sort.start` and `plugins.userlist.get`. Plugin-file (Bethesda-family) games only; `features.plugin_sort` is true only if the native binding loads. Masterlist is downloaded from GitHub at runtime (needs network). **Not applicable to Bloodlines.** Binding availability per SteamOS install method (AppImage vs Flatpak vs source) is unverified. |
+| **LOOT** | **Partial** | libloot Python binding (`src/LOOT`, pinned to 0.29.8 in AppImage builds); `plugins.sort.start` and `plugins.userlist.get`. Plugin-file (Bethesda-family) games only; `features.plugin_sort` is true only for games whose handler enables LOOT sorting *and* when the native binding loads, so it is always false for Bloodlines. Masterlist is downloaded from GitHub at runtime (needs network). **Not applicable to Bloodlines.** Binding availability per SteamOS install method (AppImage vs Flatpak vs source) is unverified. |
 | **nxm://** | **Partial** | `Nexus/nxm_handler.py` parses links and registers an XDG `.desktop` + `x-scheme-handler/nxm` handler, but registration is called only from the Qt app (`gui_qt/app.py`), and links are handed to the running GUI instance. Headless can *consume* a link (`nexus.download.start {nxm_url}`; expiry checked, key never logged) and manage forwarding (`nexus.forwarding.*`), but cannot register or *receive* links. The plugin must own the handler (G4). |
 | **FUSE/overlay deploy** | **Unknown** | Default backend is a profile-local **shadow tree** bound with bubblewrap at *launch* (hardlinks/symlinks/copy; `Utils/vfs/overlay.py`); kernel-overlayfs and fuse-overlayfs are legacy. Custom (JSON) games opt in via `ProfileVFSGameMixin`. Requires working unprivileged user namespaces (`bubblewrap_status`) and, for the legacy path, `fuse-overlayfs`, `fusermount3`, `/dev/fuse`. Nothing in the repo targets SteamOS/Bazzite specifically (only a `/bin/sh` note and Bazzite's `/mnt` symlink). Not tested on the GPD. |
 | Physical deploy (hardlink/symlink/copy) | **Supported in code, unverified on device** | Hardlinks need staging and game dir on the same filesystem (default staging `~/Games/Amethyst`; an SD-card game library breaks that, fall back to symlink/copy). Decky Loader's user context (root vs `deck`) determines which `~/.config` Amethyst uses; verify. |
@@ -196,7 +214,7 @@ adds namespace requirements). Revisit VFS after on-device probing.
    pre-approved): install the AppImage, run
    `printf '{"jsonrpc":"2.0","id":1,"method":"system.handshake","params":{"protocol_version":1}}\n' | ./AmethystModManager-x86_64.AppImage headless --stdio`,
    then `games.list`, `bwrap` namespace probe, `fuse-overlayfs` availability,
-   `libloot` availability (`features.plugin_sort`), and hardlink feasibility
+   `libloot` availability (probe the binding directly: `from LOOT.loot_sorter import is_available, unavailable_reason` in the app's Python environment, or call `plugins.sort.start` for a LOOT-supported game and look for `loot_unavailable`; `features.plugin_sort` for Bloodlines is false regardless), and hardlink feasibility
    between staging and the Bloodlines install. Record results by updating §5.
 3. **Bridge client** (plugin repo): supervised stdio child, handshake, job
    queue + poller, typed wrappers for §2 methods.
