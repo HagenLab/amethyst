@@ -12,7 +12,7 @@ generic Amethyst custom-game definition (`games.custom.save.plan/start`).
 
 | Piece | Location |
 | --- | --- |
-| Recording shim + generator (Node, no deps) | `tools/vortex-shim/` (`shim.js`, `run-one.js`, `generate.js`, `schema.json`, `vortex-games.pin.json`) |
+| Recording shim + generator (Node ≥18, no deps) | `tools/vortex-shim/` (`shim.js`, `generate.js` — also its own `--run-one` child entry point — `schema.json`, `vortex-games.pin.json`) |
 | Committed manifests (85 games + `index.json`) | `src/Utils/games/vortex_manifests/` |
 | Runtime adapter | `src/Utils/games/vortex_adapter.py` |
 | Adapter selftest | `src/Utils/games/_vortex_adapter_selftest.py` |
@@ -84,8 +84,7 @@ PIN=$(python3 -c "import json;print(json.load(open('tools/vortex-shim/vortex-gam
 curl -sL "https://github.com/Nexus-Mods/vortex-games/archive/$PIN.tar.gz" | tar xz -C /tmp
 node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN          # rewrite manifests
 node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN --check  # CI mode: diff vs committed
-python3 tools/vortex-shim/validate_schema.py
-PYTHONPATH=src python3 -m Utils.games._vortex_adapter_selftest
+PYTHONPATH=src python3 -m Utils.games._vortex_adapter_selftest  # includes schema.json validation
 ```
 
 CI (`.github/workflows/vortex-manifests.yml`) runs the check + schema +

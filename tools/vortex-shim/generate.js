@@ -13,6 +13,12 @@
  * (exit 1 on drift) — this is what CI runs so committed manifests can never
  * silently diverge from the pinned upstream extensions.
  *
+ * This file is also its own child entry point:
+ *   node tools/vortex-shim/generate.js --run-one <extension-dir>
+ * prints one JSON recording on stdout (used by runOne() below so each
+ * extension runs in a fresh process that can be hard-killed on timeout).
+ * Requires Node >= 18; no dependencies.
+ *
  * SPDX-License-Identifier: GPL-3.0-only
  */
 const fs = require('fs');
@@ -50,7 +56,7 @@ function parseArgs(argv) {
 function stableStringify(v) { return JSON.stringify(v, null, 2); }
 
 function runOne(extDir) {
-  const res = spawnSync(process.execPath, [path.join(__dirname, 'run-one.js'), extDir], {
+  const res = spawnSync(process.execPath, [__filename, '--run-one', extDir], {
     encoding: 'utf8', timeout: CHILD_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024,
   });
   const stdout = (res.stdout || '').trim().split('\n').filter(Boolean).pop();
@@ -171,4 +177,27 @@ function main() {
   process.stderr.write(`generate.js: wrote ${generated.size} manifests to ${args.out}\n`);
 }
 
-main();
+// Child mode: record one extension and print one JSON line on stdout.
+// Extensions may leave timers/handles behind, so exit explicitly.
+if (process.argv[2] === '--run-one') {
+  const { runExtension } = require('./shim');
+  (async () => {
+    const dir = process.argv[3];
+    if (!dir) { process.stderr.write('usage: generate.js --run-one <extension-dir>\n'); process.exit(2); }
+    try {
+      const recording = await runExtension(dir);
+      process.stdout.write(`${JSON.stringify(recording)}\n`);
+    } catch (e) {
+      process.stdout.write(`${JSON.stringify({
+        status: 'failed', errors: [String((e && e.stack) || e).slice(0, 800)],
+        game: null, mod_types: [], installers: [], tools: [], registrations: {},
+        other_registrations: [], required_extensions: [], once_callbacks: 0,
+        has_load_order: false, has_load_order_page: false, store_lookups: [],
+        external_modules: [], shim_fs_calls: [], bespoke: [],
+      })}\n`);
+    }
+    process.exit(0);
+  })();
+} else {
+  main();
+}

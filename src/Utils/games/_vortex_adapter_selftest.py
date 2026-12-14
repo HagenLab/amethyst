@@ -7,7 +7,9 @@ Run from the source tree with::
 
 from __future__ import annotations
 
+import json
 import unittest
+from pathlib import Path
 
 from Utils.games.vortex_adapter import (
     VortexAdapterError,
@@ -51,6 +53,26 @@ class VortexAdapterSelfTest(unittest.TestCase):
             self.assertEqual(manifest["source"]["extension_dir"], entry["extension_dir"])
             self.assertTrue(manifest["attribution"]["notice"])
             self.assertIn("GPL-3", manifest["attribution"]["license"])
+
+    def test_manifests_validate_against_committed_schema(self):
+        # tools/vortex-shim/schema.json is the contract; CI installs
+        # jsonschema for a full check, bare checkouts get the essentials.
+        schema_path = Path(__file__).resolve().parents[3] / "tools" / "vortex-shim" / "schema.json"
+        if not schema_path.is_file():
+            self.skipTest("source tree not available (installed manifests only)")
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        try:
+            import jsonschema
+        except ImportError:
+            jsonschema = None
+        for entry in load_index()["games"]:
+            manifest = load_manifest(entry["game_id"])
+            if jsonschema is not None:
+                jsonschema.Draft202012Validator(schema).validate(manifest)
+            else:
+                for key in ("schema_version", "source", "attribution", "status", "game", "bespoke"):
+                    self.assertIn(key, manifest)
+                self.assertTrue(manifest["attribution"]["license"].startswith("GPL-3"))
 
     def test_stub_extensions_are_flagged_not_adapted(self):
         # Placeholder registerGameStub extensions upstream: no executable.

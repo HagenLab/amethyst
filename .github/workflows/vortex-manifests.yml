@@ -54,8 +54,5 @@ jobs:
       - name: Committed manifests match a fresh recording (--check)
         run: node tools/vortex-shim/generate.js --source "/tmp/vortex-games-$PIN" --check
 
-      - name: Manifests validate against the committed schema
-        run: python3 tools/vortex-shim/validate_schema.py
-
-      - name: Runtime adapter selftest (Bloodlines worked example et al.)
+      - name: Runtime adapter selftest (schema + Bloodlines worked example et al.)
         run: PYTHONPATH=src python3 -m Utils.games._vortex_adapter_selftest -v
