@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "launcher",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "launcher",
@@ -57,8 +58,8 @@
       "name": null,
       "supported_for_game": true,
       "path": {
-        "value": null,
-        "status": "bespoke"
+        "value": "UserContent",
+        "status": "recorded"
       },
       "test": {
         "status": "bespoke",
@@ -87,10 +88,6 @@
     {
       "kind": "setup",
       "detail": "opaque callback not translated"
-    },
-    {
-      "kind": "mod_type_path",
-      "detail": "mod type witcher2user: Cannot read properties of undefined (reading 'path')"
     },
     {
       "kind": "mod_type_test",

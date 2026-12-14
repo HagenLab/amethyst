@@ -713,7 +713,6 @@
       ],
       "bespoke_kinds": [
         "installer",
-        "mod_type_path",
         "mod_type_test",
         "query_path",
         "setup",
@@ -1124,7 +1123,6 @@
       ],
       "bespoke_kinds": [
         "installer",
-        "mod_type_path",
         "mod_type_test",
         "query_path",
         "setup",
@@ -1366,7 +1364,6 @@
         "236390"
       ],
       "bespoke_kinds": [
-        "mod_type_path",
         "mod_type_test",
         "query_path",
         "setup"
@@ -1386,7 +1383,6 @@
         "20900"
       ],
       "bespoke_kinds": [
-        "mod_type_path",
         "mod_type_test",
         "query_path",
         "setup"
@@ -1406,7 +1402,6 @@
         "20920"
       ],
       "bespoke_kinds": [
-        "mod_type_path",
         "mod_type_test",
         "query_path",
         "setup"
@@ -1427,6 +1422,7 @@
       ],
       "bespoke_kinds": [
         "installer",
+        "load_order",
         "mod_type_path",
         "mod_type_test",
         "query_path",

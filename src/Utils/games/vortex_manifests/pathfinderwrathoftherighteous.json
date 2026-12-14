@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "Wrath.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "Wrath.exe"

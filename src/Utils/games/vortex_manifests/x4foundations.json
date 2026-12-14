@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "X4.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "X4.exe"

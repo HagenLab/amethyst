@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "bin/bg3_dx11.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "bin/bg3_dx11.exe"

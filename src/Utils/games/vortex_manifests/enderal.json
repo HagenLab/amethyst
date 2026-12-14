@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "Enderal Launcher.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "Enderal Launcher.exe",

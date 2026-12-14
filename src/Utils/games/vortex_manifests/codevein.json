@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "CodeVein/Binaries/Win64/CodeVein-Win64-Shipping.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "CodeVein/Binaries/Win64/CodeVein-Win64-Shipping.exe"

@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "win_x64/Wolcen.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "win_x64/Wolcen.exe"

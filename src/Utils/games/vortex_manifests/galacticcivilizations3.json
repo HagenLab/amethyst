@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "GalCiv3.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "GalCiv3.exe"
@@ -99,7 +100,7 @@
   "bespoke": [
     {
       "kind": "query_mod_path",
-      "detail": "queryModPath() returned /__ELECTRON__/documents/My Games/GC3Crusade (outside the game folder, e.g. a Documents path); not a deploy-relative path"
+      "detail": "queryModPath() returned /__ELECTRON__/documents/My Games/GalCiv3 (outside the game folder, e.g. a Documents path); not a deploy-relative path"
     },
     {
       "kind": "query_path",

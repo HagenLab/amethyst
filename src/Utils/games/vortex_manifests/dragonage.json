@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "bin_ship/daorigins.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "bin_ship/daorigins.exe"

@@ -103,6 +103,49 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertNotIn("oblivionremastered", ok)
         self.assertNotIn("oblivionremastered", skipped)
 
+    def test_executable_variants_become_alts_with_steam_primary(self):
+        # fs-dependent executable() probes: Steam/default variant is the
+        # primary, other store/platform variants are exe_name_alts.
+        fallout3 = definition_for_game("fallout3")["definition"]
+        self.assertEqual(fallout3["exe_name"], "fallout3.exe")
+        self.assertIn("fallout3ng.exe", fallout3["exe_name_alts"])
+
+        kenshi = definition_for_game("kenshi")["definition"]
+        self.assertEqual(kenshi["exe_name"], "kenshi_x64.exe")
+        self.assertIn("kenshi_GOG_x64.exe", kenshi["exe_name_alts"])
+
+        kcd = definition_for_game("kingdomcomedeliverance")["definition"]
+        self.assertEqual(kcd["exe_name"], "Bin/Win64/KingdomCome.exe")
+        self.assertIn("Bin/Win64MasterMasterEpicPGO/KingdomCome.exe", kcd["exe_name_alts"])
+
+        stardew = definition_for_game("stardewvalley")["definition"]
+        self.assertEqual(stardew["exe_name"], "StardewValley")
+        self.assertIn("Stardew Valley.exe", stardew["exe_name_alts"])
+
+        ksp = definition_for_game("kerbalspaceprogram")["definition"]
+        self.assertEqual(ksp["exe_name"], "KSP.x86_64")
+        self.assertIn("KSP_x64.exe", ksp["exe_name_alts"])
+
+    def test_nexus_domain_prefers_recorded_nexus_page_id(self):
+        skyrimse = definition_for_game("skyrimse")
+        self.assertEqual(skyrimse["definition"]["nexus_game_domain"], "skyrimspecialedition")
+        self.assertFalse(any(w.startswith("nexus_domain_assumed") for w in skyrimse["warnings"]))
+        falloutnv = definition_for_game("falloutnv")["definition"]
+        self.assertEqual(falloutnv["nexus_game_domain"], "newvegas")
+
+    def test_game_object_getpath_and_optional_registration_recorded(self):
+        warthunder = load_manifest("warthunder")
+        audio = {m["id"]: m for m in warthunder["mod_types"]}["warthunder-audio-modtype"]
+        self.assertEqual(audio["path"]["status"], "recorded")
+        self.assertEqual(audio["path"]["value"], "sound/mod")
+
+        witcher3 = load_manifest("witcher3")
+        self.assertTrue(witcher3["has_load_order"])
+        self.assertEqual(witcher3["errors"], [])
+        documents = {m["id"]: m for m in witcher3["mod_types"]}["witcher3menumoddocuments"]
+        # Documents-folder destination stays bespoke, not guessed.
+        self.assertEqual(documents["path"]["status"], "bespoke")
+
     def test_failed_manifest_shape_is_rejected(self):
         bad = {"status": "failed", "game": None, "bespoke": []}
         with self.assertRaises(VortexAdapterError) as ctx:

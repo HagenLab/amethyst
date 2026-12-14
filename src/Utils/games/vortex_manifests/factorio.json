@@ -25,7 +25,10 @@
     "stub_meta": null,
     "executable": {
       "value": "bin/x64/factorio",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": [
+        "bin/x64/Factorio.exe"
+      ]
     },
     "required_files": [
       "data/core/graphics/factorio.ico"

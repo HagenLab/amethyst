@@ -28,7 +28,8 @@
     },
     "executable": {
       "value": null,
-      "status": "bespoke"
+      "status": "bespoke",
+      "alternates": []
     },
     "required_files": [],
     "query_mod_path": {

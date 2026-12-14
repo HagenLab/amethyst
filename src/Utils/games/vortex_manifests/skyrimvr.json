@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "SkyrimVR.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "SkyrimVR.exe"

@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "Ellie_Ball_Project.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "Ellie_Ball_Project.exe"

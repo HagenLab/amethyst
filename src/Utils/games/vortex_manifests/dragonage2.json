@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "bin_ship/dragonage2.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "bin_ship/dragonage2.exe"

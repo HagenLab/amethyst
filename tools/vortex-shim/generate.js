@@ -41,14 +41,21 @@ const ATTRIBUTION = {
 
 function parseArgs(argv) {
   const args = { check: false, only: null, source: null, out: defaultOut, pin: null };
+  const operand = (i, flag) => {
+    const v = argv[i + 1];
+    if (v === undefined || v.startsWith('--')) throw new Error(`${flag} requires a value`);
+    return v;
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--check') args.check = true;
-    else if (a === '--source') args.source = argv[++i];
-    else if (a === '--out') args.out = argv[++i];
-    else if (a === '--only') args.only = argv[++i];
-    else if (a === '--pin') args.pin = argv[++i];
-    else throw new Error(`unknown argument: ${a}`);
+    else if (a === '--source') args.source = operand(i++, a);
+    else if (a === '--out') args.out = operand(i++, a);
+    else if (a === '--only') args.only = operand(i++, a);
+    else if (a === '--pin') {
+      args.pin = operand(i++, a);
+      if (!/^[0-9a-f]{40}$/.test(args.pin)) throw new Error(`--pin must be a 40-char commit sha, got: ${args.pin}`);
+    } else throw new Error(`unknown argument: ${a}`);
   }
   return args;
 }
@@ -72,7 +79,13 @@ function runOne(extDir) {
 }
 
 function main() {
-  const args = parseArgs(process.argv.slice(2));
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (e) {
+    process.stderr.write(`generate.js: ${e.message}\nusage: generate.js --source <vortex-games-dir> [--check] [--only <substring>] [--out <dir>] [--pin <40-char sha>]\n`);
+    process.exit(2);
+  }
   if (!args.source) { process.stderr.write('generate.js: --source <vortex-games-dir> is required\n'); process.exit(2); }
   const pin = JSON.parse(fs.readFileSync(pinPath, 'utf8'));
   const commit = args.pin || pin.commit;
@@ -154,7 +167,9 @@ function main() {
       }
     };
     for (const [name, manifest] of generated) checkFile(name, manifest);
-    checkFile('index.json', index);
+    // A filtered (--only) run regenerates a subset by design; the full
+    // index must neither be expected nor rewritten from partial data.
+    if (!args.only) checkFile('index.json', index);
     // Stale committed manifests for games no longer generated also count.
     if (fs.existsSync(args.out)) {
       for (const f of fs.readdirSync(args.out)) {
@@ -172,6 +187,10 @@ function main() {
   fs.mkdirSync(args.out, { recursive: true });
   for (const [name, manifest] of generated) {
     fs.writeFileSync(path.join(args.out, name), `${stableStringify(manifest)}\n`);
+  }
+  if (args.only) {
+    process.stderr.write(`generate.js: wrote ${generated.size} filtered manifest(s) to ${args.out}; index.json left untouched (full run required to rebuild it)\n`);
+    return;
   }
   fs.writeFileSync(path.join(args.out, 'index.json'), `${stableStringify(index)}\n`);
   process.stderr.write(`generate.js: wrote ${generated.size} manifests to ${args.out}\n`);

@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "Fallout4.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "Fallout4.exe"

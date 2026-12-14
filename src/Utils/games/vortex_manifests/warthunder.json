@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "win64/aces.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "win64/aces.exe"
@@ -56,8 +57,8 @@
       "name": null,
       "supported_for_game": true,
       "path": {
-        "value": null,
-        "status": "bespoke"
+        "value": "sound/mod",
+        "status": "recorded"
       },
       "test": {
         "status": "bespoke",
@@ -91,10 +92,6 @@
     {
       "kind": "setup",
       "detail": "opaque callback not translated"
-    },
-    {
-      "kind": "mod_type_path",
-      "detail": "mod type warthunder-audio-modtype: Cannot read properties of undefined (reading 'path')"
     },
     {
       "kind": "mod_type_test",

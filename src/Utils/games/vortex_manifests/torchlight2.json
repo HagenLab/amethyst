@@ -25,7 +25,10 @@
     "stub_meta": null,
     "executable": {
       "value": "ModLauncher.bin.x86",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": [
+        "ModLauncher.exe"
+      ]
     },
     "required_files": [
       "Torchlight2.bin.x86",

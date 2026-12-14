@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "win64/starbound.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "assets/packed.pak",

@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "ConanSandbox/Binaries/Win64/ConanSandbox.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "ConanSandbox.exe"

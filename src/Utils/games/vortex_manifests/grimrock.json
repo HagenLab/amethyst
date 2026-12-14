@@ -25,7 +25,10 @@
     "stub_meta": null,
     "executable": {
       "value": "Grimrock.bin.x86",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": [
+        "grimrock.exe"
+      ]
     },
     "required_files": [
       "Grimrock.bin.x86"

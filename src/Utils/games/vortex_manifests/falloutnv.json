@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "FalloutNV.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "FalloutNV.exe"

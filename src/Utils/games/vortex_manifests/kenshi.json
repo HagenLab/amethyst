@@ -24,8 +24,11 @@
     "stub_only": false,
     "stub_meta": null,
     "executable": {
-      "value": "kenshi_GOG_x64.exe",
-      "status": "recorded"
+      "value": "kenshi_x64.exe",
+      "status": "recorded",
+      "alternates": [
+        "kenshi_GOG_x64.exe"
+      ]
     },
     "required_files": [
       "OgreMain_x64.dll",

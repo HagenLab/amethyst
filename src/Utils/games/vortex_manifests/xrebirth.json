@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "XRebirth.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "XRebirth.exe"

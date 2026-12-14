@@ -25,7 +25,10 @@
     "stub_meta": null,
     "executable": {
       "value": "StardewValley",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": [
+        "Stardew Valley.exe"
+      ]
     },
     "required_files": [
       "StardewValley"
@@ -56,8 +59,8 @@
       "name": null,
       "supported_for_game": true,
       "path": {
-        "value": null,
-        "status": "bespoke"
+        "value": "",
+        "status": "recorded"
       },
       "test": {
         "status": "bespoke",
@@ -184,10 +187,6 @@
     {
       "kind": "supported_tools",
       "detail": "1 supportedTools entry recorded; tool launching is not mapped to custom-game definitions"
-    },
-    {
-      "kind": "mod_type_path",
-      "detail": "mod type SMAPI: Cannot read properties of undefined (reading 'path')"
     },
     {
       "kind": "mod_type_test",

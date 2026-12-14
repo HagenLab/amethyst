@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "OxygenNotIncluded.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "OxygenNotIncluded.exe"

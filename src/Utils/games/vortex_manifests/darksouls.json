@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "DATA/DARKSOULS.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "DATA/DARKSOULS.exe"

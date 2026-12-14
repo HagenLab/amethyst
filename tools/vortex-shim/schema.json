@@ -104,7 +104,12 @@
       "properties": {
         "value": { "type": ["string", "null"] },
         "status": { "enum": ["recorded", "bespoke"] },
-        "detail": { "type": "string" }
+        "detail": { "type": "string" },
+        "alternates": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Executable variants recorded under other probe scenarios (fs-exists/platform), executable field only; the adapter maps them to exe_name_alts."
+        }
       },
       "additionalProperties": true
     }

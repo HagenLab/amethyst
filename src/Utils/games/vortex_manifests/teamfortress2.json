@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "tf_win64.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "tf_win64.exe",

@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "Binaries/NMS.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "Binaries/NMS.exe"
@@ -56,7 +57,7 @@
       "name": "Deprecated PAK",
       "supported_for_game": true,
       "path": {
-        "value": ".",
+        "value": "GAMEDATA/PCBANKS/MODS",
         "status": "recorded"
       },
       "test": {
@@ -74,7 +75,7 @@
       "name": "Binaries (Engine Injector)",
       "supported_for_game": true,
       "path": {
-        "value": ".",
+        "value": "Binaries",
         "status": "recorded"
       },
       "test": {

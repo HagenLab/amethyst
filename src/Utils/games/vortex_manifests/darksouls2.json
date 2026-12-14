@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "Game/DarksoulsII.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "Game/DarksoulsII.exe"

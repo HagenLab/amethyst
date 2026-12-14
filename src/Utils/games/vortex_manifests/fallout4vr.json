@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "Fallout4VR.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "Fallout4VR.exe"

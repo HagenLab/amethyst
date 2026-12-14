@@ -21,6 +21,7 @@ const fs = require('fs');
 
 const FAKE_GAME = '/__GAME__';
 const PROBE_TIMEOUT_MS = 1500;
+const HOST_PLATFORM = process.platform;
 
 function isFn(v) { return typeof v === 'function'; }
 
@@ -90,18 +91,29 @@ function getSafe(obj, p, def) {
   } catch { return def; }
 }
 
+function enoent() {
+  const e = new Error('ENOENT: no such file or directory (shim fake game)');
+  e.code = 'ENOENT';
+  return e;
+}
+
 function makeFsStub(rec) {
+  // rec.fsExistsAll drives executable-variant probing: several extensions
+  // pick the exe by statSync()-ing candidates (Steam vs GOG vs Epic), so
+  // the fake game must be able to say "nothing exists" (the default,
+  // empty-game semantics) as well as "everything exists".
+  const statResult = () => ({ isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false });
   const base = {
     readdirAsync: async () => { rec.calls.push('fs.readdirAsync'); return []; },
     readdir: (_p, cb) => { if (cb) cb(null, []); return Promise.resolve([]); },
     readdirSync: () => [],
     readFileSync: () => '',
-    existsSync: () => false,
-    statSync: () => ({ isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false }),
-    lstatSync: () => ({ isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false }),
+    existsSync: () => !!rec.fsExistsAll,
+    statSync: () => { if (!rec.fsExistsAll) throw enoent(); return statResult(); },
+    lstatSync: () => { if (!rec.fsExistsAll) throw enoent(); return statResult(); },
     readFileAsync: async () => { rec.calls.push('fs.readFileAsync'); return ''; },
-    statAsync: async () => ({ isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false }),
-    lstatAsync: async () => ({ isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false }),
+    statAsync: async () => { if (!rec.fsExistsAll) throw enoent(); return statResult(); },
+    lstatAsync: async () => { if (!rec.fsExistsAll) throw enoent(); return statResult(); },
     ensureDirWritableAsync: async () => undefined,
     ensureDirAsync: async () => undefined,
     ensureFileAsync: async () => undefined,
@@ -352,6 +364,23 @@ function makeContext(rec, api) {
     registerMigration: (...a) => { rec.registrations.registerMigration = (rec.registrations.registerMigration || 0) + 1; },
     once: () => { rec.onceCount += 1; return () => {}; },
     requireExtension: (name) => { rec.requiredExtensions.push(String(name)); return makePermissive('extension'); },
+    // context.optional.* is a sub-object in real Vortex (Witcher 3,
+    // Morrowind, Kingdom Come call optional.registerCollectionFeature).
+    // It must be an object whose register* calls are recorded, not a
+    // function - a function fallback makes main() throw mid-recording
+    // and silently drops every later registration (e.g. load order).
+    optional: new Proxy({}, {
+      get(_t, prop) {
+        if (typeof prop === 'string') {
+          return (...a) => {
+            const method = `optional.${prop}`;
+            rec.registrations[method] = (rec.registrations[method] || 0) + 1;
+            rec.otherRegistrations.push({ method, args: a.map((x) => fnSummary(x)) });
+          };
+        }
+        return undefined;
+      },
+    }),
   };
   return new Proxy({}, {
     get(_t, prop) {
@@ -363,10 +392,11 @@ function makeContext(rec, api) {
         };
       }
       if (typeof prop === 'string') {
-        return (...a) => {
-          rec.registrations[prop] = (rec.registrations[prop] || 0) + 1;
-          return makePermissive(`context.${prop}`);
-        };
+        // Unknown context members must stay object-like (callable AND
+        // property-accessible), or extensions doing context.foo.bar()
+        // crash the recording the same way optional.* did.
+        rec.registrations[prop] = (rec.registrations[prop] || 0) + 1;
+        return makePermissive(`context.${prop}`);
       }
       return undefined;
     },
@@ -445,63 +475,85 @@ function isAbsoluteAny(p) {
 // ---------------------------------------------------------------------------
 // Main entry: run one extension, return a manifest-shaped recording.
 // ---------------------------------------------------------------------------
-async function runExtension(extDir) {
-  const rec = {
-    gameId: null,
+function makeRecording() {
+  return {
+    gameId: null, fsExistsAll: false,
     games: [], gameStubs: [], modTypes: [], installers: [], loadOrder: [],
     loadOrderPages: [], tools: [], otherRegistrations: [],
     registrations: {}, requiredExtensions: [], onceCount: 0,
     calls: [], storeLookups: [], externalModules: [],
   };
-  const stubs = makeModuleStubs(rec);
-  const vortexApi = stubs['vortex-api'];
-  const api = makeApi(rec, vortexApi);
-  const context = makeContext(rec, api);
+}
 
-  const origLoad = Module._load;
-  Module._load = function patched(request, parent, isMain) {
-    if (Object.prototype.hasOwnProperty.call(stubs, request)) {
-      if (!rec.externalModules.includes(request)) rec.externalModules.push(request);
-      return stubs[request];
-    }
-    if (request === 'vortex-api') return vortexApi;
-    return origLoad.apply(this, arguments);
-  };
+function setPlatform(p) {
+  try { Object.defineProperty(process, 'platform', { value: p }); } catch { /* host platform is not writable here */ }
+}
 
+async function runExtension(extDir) {
+  const rec = makeRecording();
   const entry = path.join(extDir, 'index.js');
+
+  // One load+main pass against a fresh recording context. Used for the
+  // host-platform pass and, for extensions that capture process.platform
+  // in a module-scope const, a second win32 pass to harvest the other
+  // platform's executable variant.
+  async function loadPass(recPass) {
+    const stubs = makeModuleStubs(recPass);
+    const vortexApi = stubs['vortex-api'];
+    const apiPass = makeApi(recPass, vortexApi);
+    const contextPass = makeContext(recPass, apiPass);
+    const origLoad = Module._load;
+    Module._load = function patched(request, parent, isMain) {
+      if (Object.prototype.hasOwnProperty.call(stubs, request)) {
+        if (!recPass.externalModules.includes(request)) recPass.externalModules.push(request);
+        return stubs[request];
+      }
+      if (request === 'vortex-api') return vortexApi;
+      return origLoad.apply(this, arguments);
+    };
+    let loadErrorPass = null;
+    let mainErrorPass = null;
+    try {
+      for (const k of Object.keys(require.cache)) {
+        if (k.startsWith(extDir)) delete require.cache[k];
+      }
+      const mod = require(entry);
+      const main = isFn(mod) ? mod : mod && (mod.default || mod.main);
+      if (!isFn(main)) {
+        loadErrorPass = 'extension exports no main(context) function';
+      } else {
+        try {
+          await Promise.race([
+            Promise.resolve().then(() => main(contextPass)),
+            new Promise((_r, rej) => setTimeout(() => rej(new Error('main() timeout')), 8000)),
+          ]);
+        } catch (e) { mainErrorPass = String((e && e.message) || e).slice(0, 500); }
+      }
+    } catch (e) {
+      loadErrorPass = String((e && e.stack || e && e.message || e)).split('\n').slice(0, 4).join(' | ').slice(0, 600);
+    } finally {
+      Module._load = origLoad;
+    }
+    return { api: apiPass, loadError: loadErrorPass, mainError: mainErrorPass };
+  }
+
   // A few extensions gate registerGame itself on win32 (e.g. MSFS). Vortex
   // registers those games only on Windows; to record them at build time we
   // run that one load with platform faked to win32 and flag it bespoke.
   let forcedPlatform = null;
+  let srcText = '';
   try {
-    const src = fs.readFileSync(entry, 'utf8');
-    if (/process\.platform\s*===\s*'win32'\)\s*\{[\s\S]{0,600}registerGame\(/.test(src)) {
-      Object.defineProperty(process, 'platform', { value: 'win32' });
+    srcText = fs.readFileSync(entry, 'utf8');
+    if (/process\.platform\s*===\s*'win32'\)\s*\{[\s\S]{0,600}registerGame\(/.test(srcText)) {
+      setPlatform('win32');
       forcedPlatform = 'win32';
     }
   } catch { /* keep host platform */ }
-  let loadError = null;
-  let mainError = null;
-  try {
-    // Clear any cached copy of this extension (fresh child per game anyway).
-    delete require.cache[require.resolve(entry)];
-    const mod = require(entry);
-    const main = isFn(mod) ? mod : mod && (mod.default || mod.main);
-    if (!isFn(main)) {
-      loadError = 'extension exports no main(context) function';
-    } else {
-      try {
-        await Promise.race([
-          Promise.resolve().then(() => main(context)),
-          new Promise((_r, rej) => setTimeout(() => rej(new Error('main() timeout')), 8000)),
-        ]);
-      } catch (e) { mainError = String((e && e.message) || e).slice(0, 500); }
-    }
-  } catch (e) {
-    loadError = String((e && e.stack || e && e.message || e)).split('\n').slice(0, 4).join(' | ').slice(0, 600);
-  } finally {
-    Module._load = origLoad;
-  }
+  const pass1 = await loadPass(rec);
+  const api = pass1.api;
+  const loadError = pass1.loadError;
+  const mainError = pass1.mainError;
+  setPlatform(HOST_PLATFORM);
 
   const bespoke = [];
   const errors = [];
@@ -518,18 +570,70 @@ async function runExtension(extDir) {
     rec.gameId = typeof f.id === 'string' ? f.id : null;
     const discovery = { path: FAKE_GAME, gameId: rec.gameId };
 
-    // executable
-    let executable = { value: null, status: 'bespoke' };
+    // executable — probe under several fake-discovery scenarios because
+    // extensions pick the exe by statSync()-ing candidates (fallout3ng vs
+    // fallout3, Kenshi GOG vs Steam, Kingdom Come Epic vs Steam) or by
+    // process.platform (StardewValley vs "Stardew Valley.exe"). Scenario
+    // order matters: the first scenario (host platform, nothing exists)
+    // is the extension's own default branch and becomes the primary exe;
+    // every other distinct result is recorded as an alternate. Vortex has
+    // used both executable() and executable(discoveryPath) signatures.
+    async function probeExecutableVariants(fn, thisArg, disc, recPass) {
+      const scenarios = [
+        { platform: HOST_PLATFORM, existsAll: false },
+        { platform: HOST_PLATFORM, existsAll: true },
+        { platform: 'win32', existsAll: false },
+        { platform: 'win32', existsAll: true },
+      ];
+      const results = [];
+      let lastError = null;
+      for (const s of scenarios) {
+        setPlatform(s.platform);
+        recPass.fsExistsAll = s.existsAll;
+        let r = await probe(fn, thisArg, [FAKE_GAME]);
+        if (!r.ok || typeof r.value !== 'string' || !r.value) r = await probe(fn, thisArg, [disc]);
+        setPlatform(HOST_PLATFORM);
+        recPass.fsExistsAll = false;
+        if (r.ok && typeof r.value === 'string' && r.value) {
+          const v = relativize(r.value) || r.value.replace(/\\/g, '/');
+          if (!results.includes(v)) results.push(v);
+        } else if (!r.ok) {
+          lastError = r.error;
+        }
+      }
+      return { variants: results, error: lastError };
+    }
+
+    let executable = { value: null, status: 'bespoke', alternates: [] };
     if (typeof f.executable === 'string') {
-      executable = { value: relativize(f.executable) || f.executable, status: 'recorded' };
+      executable = { value: relativize(f.executable) || f.executable, status: 'recorded', alternates: [] };
     } else if (isFn(f.executable)) {
-      // Vortex has used both executable() and executable(discoveryPath).
-      let r = await probe(f.executable, rawGame, [FAKE_GAME]);
-      if (!r.ok || typeof r.value !== 'string' || !r.value) r = await probe(f.executable, rawGame, [discovery]);
-      if (r.ok && typeof r.value === 'string' && r.value) {
-        executable = { value: relativize(r.value) || r.value.replace(/\\/g, '/'), status: 'recorded' };
+      const { variants, error } = await probeExecutableVariants(f.executable, rawGame, discovery, rec);
+      if (variants.length) {
+        executable = { value: variants[0], status: 'recorded', alternates: variants.slice(1) };
       } else {
-        bespoke.push({ kind: 'executable', detail: r.ok ? 'executable() probe did not return a string' : r.error });
+        bespoke.push({ kind: 'executable', detail: error || 'executable() probe did not return a string in any scenario' });
+      }
+      // Extensions that capture process.platform in a module-scope const
+      // (e.g. KSP's `const extension = platform == 'linux' ? '.x86_64' :
+      // '_x64.exe'`) cannot reveal the other platform's exe by probe-time
+      // platform flips alone; reload once under win32 to harvest it.
+      if (/const\s+\w+\s*=\s*process\.platform/.test(srcText) && executable.status === 'recorded') {
+        const rec2 = makeRecording();
+        setPlatform('win32');
+        await loadPass(rec2);
+        setPlatform(HOST_PLATFORM);
+        const raw2 = rec2.games[0];
+        if (raw2) {
+          const f2 = snapshotGame(raw2);
+          if (isFn(f2.executable)) {
+            const v2 = await probeExecutableVariants(f2.executable, raw2, discovery, rec2);
+            for (const v of v2.variants) {
+              if (v !== executable.value && !executable.alternates.includes(v)) executable.alternates.push(v);
+            }
+          }
+        }
+        for (const lookup of rec2.storeLookups) rec.storeLookups.push(lookup);
       }
     } else if (f.executable === null || f.executable === undefined) {
       bespoke.push({ kind: 'executable', detail: isStub ? 'registerGameStub: executable is null (placeholder extension)' : 'no executable registered' });
@@ -640,7 +744,15 @@ async function runExtension(extDir) {
       if (r.ok && typeof r.value === 'boolean') entry.supported_for_game = r.value;
     }
     if (isFn(getPath)) {
-      const r = await probe(getPath, null, [api]);
+      // Current Vortex passes the registered game object to getPath
+      // (War Thunder/Witcher 3 read game.id from it); older closures
+      // expect the api. Probe with the game object first, then api.
+      const gameArg = rawGame && (rawGame.id || rec.gameId) ? rawGame : { id: rec.gameId };
+      let r = await probe(getPath, null, [gameArg]);
+      if (!r.ok || typeof r.value !== 'string') {
+        const rApi = await probe(getPath, null, [api]);
+        if (rApi.ok && typeof rApi.value === 'string') r = rApi;
+      }
       if (r.ok && typeof r.value === 'string' && r.value) {
         const rel = relativize(r.value);
         if (rel !== null && (isUnderFakeGame(r.value) || !isAbsoluteAny(r.value) || rel === '')) {

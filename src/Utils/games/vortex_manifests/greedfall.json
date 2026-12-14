@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "GreedFall.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "GreedFall.exe"

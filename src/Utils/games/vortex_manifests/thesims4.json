@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "game/bin/TS4_x64.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "game/bin/TS4_x64.exe"

@@ -46,14 +46,36 @@ class VortexAdapterError(ValueError):
 
 
 def _manifest_dirs() -> list[Path]:
-    dirs = []
+    dirs: list[Path] = []
     env = os.environ.get("AMETHYST_VORTEX_MANIFESTS")
     if env:
         dirs.append(Path(env))
-    dirs.append(Path(__file__).resolve().parent / "vortex_manifests")
+    here = Path(__file__).resolve()
+    # Beside the module (source tree). Installed layouts differ widely:
+    # a Nix build puts the Python env in one store path and
+    # share/amethyst/vortex_manifests under the package $out, which is
+    # neither sys.prefix nor beside the module - but it IS an ancestor of
+    # __file__ ($out/lib/python.../site-packages/Utils/games/...), so walk
+    # every parent looking for share/amethyst/vortex_manifests under it.
+    # The same walk finds Flatpak (/app/share/...) and AppImage (usr/share).
+    dirs.append(here.parent / "vortex_manifests")
+    for parent in here.parents:
+        dirs.append(parent / "share" / "amethyst" / "vortex_manifests")
     dirs.append(Path(sys.prefix) / "share" / "amethyst" / "vortex_manifests")
+    xdg_data = os.environ.get("XDG_DATA_HOME")
+    if xdg_data:
+        dirs.append(Path(xdg_data) / "amethyst" / "vortex_manifests")
+    for entry in os.environ.get("XDG_DATA_DIRS", "").split(os.pathsep):
+        if entry:
+            dirs.append(Path(entry) / "amethyst" / "vortex_manifests")
     dirs.append(Path("/usr/share/amethyst/vortex_manifests"))
-    return dirs
+    seen: set[Path] = set()
+    unique = []
+    for d in dirs:
+        if d not in seen:
+            seen.add(d)
+            unique.append(d)
+    return unique
 
 
 def load_manifests_dir() -> Path:
@@ -133,16 +155,26 @@ def manifest_to_definition(manifest: dict) -> dict:
     if mod_path is None:
         raise VortexAdapterError("query_mod_path_bespoke", f"unsafe mod path {qmp['value']!r}")
 
+    # Nexus domain: prefer the extension's own details.nexusPageId when it
+    # is a domain string (fallout4vr -> fallout4, falloutnv -> newvegas,
+    # skyrimse -> skyrimspecialedition); only fall back to assuming the
+    # Vortex game id equals the Nexus slug when it is absent.
+    nexus_page_id = (game.get("details") or {}).get("nexusPageId")
+    if isinstance(nexus_page_id, str) and nexus_page_id.strip():
+        nexus_domain = nexus_page_id.strip()
+    else:
+        nexus_domain = game_id
+        warnings.append(
+            "nexus_domain_assumed_from_game_id: manifest records no nexusPageId; "
+            "verify against the Nexus slug (e.g. skyrimse -> skyrimspecialedition)"
+        )
+
     definition: dict = {
         "name": (game.get("name") or game_id).strip(),
         "game_id": game_id,
         "exe_name": exe.replace("\\", "/"),
-        "nexus_game_domain": game_id,
+        "nexus_game_domain": nexus_domain,
     }
-    warnings.append(
-        "nexus_domain_assumed_from_game_id: manifests record no Nexus domain; "
-        "verify against the Nexus slug (e.g. skyrimse -> skyrimspecialedition)"
-    )
 
     steam_ids = game.get("steam_app_ids") or []
     if steam_ids:
@@ -162,12 +194,18 @@ def manifest_to_definition(manifest: dict) -> dict:
         definition["deploy_type"] = "standard"
         definition["mod_data_path"] = mod_path
 
-    # Alternative executables: other required files that are executables.
-    alts = []
+    # Alternative executables: recorded probe variants first (Steam/GOG/
+    # Epic exe picked by statSync, or the other platform's exe), then any
+    # other required files that are themselves executables.
+    alts: list[str] = []
+    for alt in (game.get("executable") or {}).get("alternates") or []:
+        alt = str(alt).replace("\\", "/")
+        if alt != definition["exe_name"] and _relative_dest(alt) and alt not in alts:
+            alts.append(alt)
     for req in game.get("required_files") or []:
         req = str(req).replace("\\", "/")
         if req != definition["exe_name"] and req.lower().endswith((".exe", ".x86_64", ".bin.x86_64")):
-            if _relative_dest(req) is not None:
+            if _relative_dest(req) is not None and req not in alts:
                 alts.append(req)
     if alts:
         definition["exe_name_alts"] = alts

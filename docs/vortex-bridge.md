@@ -50,11 +50,15 @@ Bespoke kinds across all manifests (entries / games): `query_path` 74/74,
 9/9, `executable` 9/9 (the stubs), `platform_gate` 1/1 (MSFS registers only
 on win32; the shim fakes the platform for that one load and flags it).
 
-Adapter warnings worth knowing: `nexus_domain_assumed_from_game_id` (no
-manifest records a Nexus domain; Vortex ids usually equal the slug but e.g.
-`skyrimse` → `skyrimspecialedition` differs — verify before browse works),
+Adapter warnings worth knowing: `nexus_domain_assumed_from_game_id` (only
+when the extension recorded no `details.nexusPageId` domain string — 7
+games record one, e.g. `fallout4vr` → `fallout4`, `skyrimse` →
+`skyrimspecialedition`, and those win silently; otherwise the Vortex id is
+assumed to equal the Nexus slug and should be verified before browse works),
 `gog_app_id_unmapped` (custom definitions have no GOG field), and one
-`bespoke:<kind>` warning per manifest bespoke entry.
+`bespoke:<kind>` warning per manifest bespoke entry. Executable variants
+recorded under alternate probe scenarios (Steam/GOG/Epic exe, other
+platform's exe) become `exe_name_alts`.
 
 **Oblivion Remastered is not in vortex-games**: `game-oblivion` is the
 classic (Steam 22330). Amethyst already ships a native Oblivion Remastered
@@ -116,7 +120,7 @@ Then drive headless Amethyst over stdio (`amethyst-mod-manager-cli headless
 {"jsonrpc":"2.0","id":1,"method":"system.handshake","params":{"protocol_version":1,"client":{"name":"gpd-smoke","version":"0"}}}
 {"jsonrpc":"2.0","id":2,"method":"games.custom.validate","params":{"definition":<definition from /tmp/vtmb-definition.json>}}
 {"jsonrpc":"2.0","id":3,"method":"games.custom.save.plan","params":{"definition":<same definition>}}
-{"jsonrpc":"2.0","id":4,"method":"games.custom.save.start","params":{"definition":<same definition>,"revision":"<revision returned by the plan in id 3>"}}
+{"jsonrpc":"2.0","id":4,"method":"games.custom.save.start","params":{"definition":<same definition>,"revision":"<revision returned by the plan in id 3>","confirm":true}}
 ```
 
 Pass criteria: validate returns the definition with
@@ -131,7 +135,7 @@ record whether a routing/install rule is needed to land content in
 
 ```json
 {"jsonrpc":"2.0","id":5,"method":"games.configure.start","params":{"game":"vampirebloodlines","game_path":"<Steam library>/steamapps/common/Vampire The Masquerade - Bloodlines","deploy_mode":"symlink"}}
-{"jsonrpc":"2.0","id":6,"method":"nexus.mods.search.start","params":{"game":"vampirebloodlines","mode":"browse","sort":"popular","limit":10}}
+{"jsonrpc":"2.0","id":6,"method":"nexus.mods.search.start","params":{"game":"vampirebloodlines","mode":"browse","sort":"downloads","limit":10}}
 {"jsonrpc":"2.0","id":7,"method":"nexus.download.start","params":{"game":"vampirebloodlines","mod_id":<id from search>,"file_id":<main file id from nexus.mods.files.start>}}
 {"jsonrpc":"2.0","id":8,"method":"downloads.install.start","params":{"game":"vampirebloodlines","profile":"default","archive_id":"<id from downloads.list>","installer_policy":"defaults"}}
 {"jsonrpc":"2.0","id":9,"method":"mods.list","params":{"game":"vampirebloodlines","profile":"default"}}
@@ -151,7 +155,7 @@ with `mods.set_enabled.start`, deploy again after changes.
 ```json
 {"jsonrpc":"2.0","id":11,"method":"games.list","params":{"configured_only":false}}
 {"jsonrpc":"2.0","id":12,"method":"games.configure.start","params":{"game":"<game id exactly as games.list reports it>","game_path":"<Steam library>/steamapps/common/Oblivion Remastered","deploy_mode":"symlink"}}
-{"jsonrpc":"2.0","id":13,"method":"nexus.mods.search.start","params":{"game":"<same id>","mode":"browse","sort":"popular","limit":10}}
+{"jsonrpc":"2.0","id":13,"method":"nexus.mods.search.start","params":{"game":"<same id>","mode":"browse","sort":"downloads","limit":10}}
 ```
 
 Pass criteria: the native Remastered handler is listed (it is **not** a

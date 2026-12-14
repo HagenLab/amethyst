@@ -25,7 +25,10 @@
     "stub_meta": null,
     "executable": {
       "value": "KSP.x86_64",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": [
+        "KSP_x64.exe"
+      ]
     },
     "required_files": [
       "KSP.x86_64"

@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "TESV.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "TESV.exe"

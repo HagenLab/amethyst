@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "bin/SupportTool.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "bin/SupportTool.exe"

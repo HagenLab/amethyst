@@ -1,5 +1,3 @@
-fs = import('fs')
-
 py.install_sources(
   '__init__.py',
   'vortex_adapter.py',
@@ -22,7 +20,9 @@ py.install_sources(
 # Declarative manifests recorded from Vortex extensions by the build-time
 # shim (tools/vortex-shim). Installed as data; vortex_adapter.py searches
 # share/amethyst/vortex_manifests when the source-tree copy is absent.
-install_data(
-  fs.glob('vortex_manifests/*.json'),
-  install_dir: get_option('datadir') / 'amethyst' / 'vortex_manifests',
+# install_subdir (not fs.glob, unavailable in the pinned Meson) installs
+# every current and future manifest without maintaining a file list.
+install_subdir(
+  'vortex_manifests',
+  install_dir: get_option('datadir') / 'amethyst',
 )

@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "oblivion.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "oblivion.exe"

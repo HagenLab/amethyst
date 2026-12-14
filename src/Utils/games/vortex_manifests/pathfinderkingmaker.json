@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "Kingmaker.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "Kingmaker.exe"

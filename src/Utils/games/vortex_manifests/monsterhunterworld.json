@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "MonsterHunterWorld.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "MonsterHunterWorld.exe"
@@ -56,9 +57,8 @@
       "name": null,
       "supported_for_game": true,
       "path": {
-        "value": null,
-        "status": "bespoke",
-        "detail": "getPath() returned undefined under shim"
+        "value": "",
+        "status": "recorded"
       },
       "test": {
         "status": "bespoke",
@@ -72,9 +72,8 @@
       "name": null,
       "supported_for_game": true,
       "path": {
-        "value": null,
-        "status": "bespoke",
-        "detail": "getPath() returned undefined under shim"
+        "value": "",
+        "status": "recorded"
       },
       "test": {
         "status": "bespoke",
@@ -160,16 +159,8 @@
       "detail": "3 supportedTools entries recorded; tool launching is not mapped to custom-game definitions"
     },
     {
-      "kind": "mod_type_path",
-      "detail": "mod type mhwstrackermodloader: no declarative destination"
-    },
-    {
       "kind": "mod_type_test",
       "detail": "mod type mhwstrackermodloader: test() predicate is JS, not translated to a declarative matcher"
-    },
-    {
-      "kind": "mod_type_path",
-      "detail": "mod type mhwreshade: no declarative destination"
     },
     {
       "kind": "mod_type_test",

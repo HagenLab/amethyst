@@ -24,8 +24,11 @@
     "stub_only": false,
     "stub_meta": null,
     "executable": {
-      "value": "_windows/win64/Darkest.exe",
-      "status": "recorded"
+      "value": "_windowsnosteam/win64/Darkest.exe",
+      "status": "recorded",
+      "alternates": [
+        "_windows/win64/Darkest.exe"
+      ]
     },
     "required_files": [
       "_windowsnosteam/win64/Darkest.exe"

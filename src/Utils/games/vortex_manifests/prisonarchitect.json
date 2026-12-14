@@ -25,7 +25,10 @@
     "stub_meta": null,
     "executable": {
       "value": "PrisonArchitect",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": [
+        "Prison Architect64.exe"
+      ]
     },
     "required_files": [
       "PrisonArchitect"

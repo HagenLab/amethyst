@@ -24,8 +24,11 @@
     "stub_only": false,
     "stub_meta": null,
     "executable": {
-      "value": "fallout3ng.exe",
-      "status": "recorded"
+      "value": "fallout3.exe",
+      "status": "recorded",
+      "alternates": [
+        "fallout3ng.exe"
+      ]
     },
     "required_files": [
       "Data/fallout3.esm"

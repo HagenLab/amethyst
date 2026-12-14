@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "GardenPaws.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [
       "GardenPaws.exe"

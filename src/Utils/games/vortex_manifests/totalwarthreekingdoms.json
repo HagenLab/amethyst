@@ -24,8 +24,11 @@
     "stub_only": false,
     "stub_meta": null,
     "executable": {
-      "value": "Launcher.exe",
-      "status": "recorded"
+      "value": "Three_Kingdoms.exe",
+      "status": "recorded",
+      "alternates": [
+        "Launcher.exe"
+      ]
     },
     "required_files": [
       "Three_Kingdoms.exe"

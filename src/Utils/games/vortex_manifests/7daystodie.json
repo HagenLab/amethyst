@@ -25,7 +25,8 @@
     "stub_meta": null,
     "executable": {
       "value": "7DaysToDie.exe",
-      "status": "recorded"
+      "status": "recorded",
+      "alternates": []
     },
     "required_files": [],
     "query_mod_path": {
