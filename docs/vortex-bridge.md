@@ -1,0 +1,164 @@
+# Vortex extension adapter: recording shim, manifests, runtime adapter
+
+Implements issue #2 / survey §4+§6 (`docs/vortex-bridge-survey.md`): run each
+Vortex game extension's `main(context)` **once, at build time**, against a
+recording Vortex-API shim in Node; commit the resulting declarative
+manifests; ship a small Python runtime adapter that turns a manifest into a
+generic Amethyst custom-game definition (`games.custom.save.plan/start`).
+**No extension JavaScript runs on the Deck.** Upstream extensions are GPL-3
+(Nexus-Mods/vortex-games); every manifest carries that attribution.
+
+## Pieces
+
+| Piece | Location |
+| --- | --- |
+| Recording shim + generator (Node, no deps) | `tools/vortex-shim/` (`shim.js`, `run-one.js`, `generate.js`, `schema.json`, `vortex-games.pin.json`) |
+| Committed manifests (85 games + `index.json`) | `src/Utils/games/vortex_manifests/` |
+| Runtime adapter | `src/Utils/games/vortex_adapter.py` |
+| Adapter selftest | `src/Utils/games/_vortex_adapter_selftest.py` |
+| CI | `.github/workflows/vortex-manifests.yml` |
+
+The shim records `registerGame`/`registerGameStub`, `registerModType`,
+`registerInstaller`, `registerLoadOrder[Page]`, tools and other registrations,
+then *probes* only the declarative callbacks: `executable()`,
+`queryModPath(discovery)`, mod-type `isSupported(gameId)` and `getPath(api)`,
+against a fake game path (`/__GAME__`). Probing `queryPath()`/
+`requiresLauncher()` is used only to harvest store-id lookups
+(`GameStoreHelper.findByAppId`, `steam.findByAppId`) as evidence. Everything
+opaque is recorded in the manifest's `bespoke` list, never translated.
+
+## Coverage at the pinned upstream commit
+
+`vortex-games.pin.json` pins `18bbee9b…` (2026-01-21). All **85** `game-*`
+extensions record successfully (none `failed`); the adapter then produces a
+validated generic custom definition for **60** games. The other 25 are
+flagged, not guessed:
+
+- **16 games — `query_mod_path_bespoke`**: `queryModPath()` points at a
+  Documents/app-data folder outside the game dir (Baldur's Gate 3, TESO,
+  Dragon Age 1/2, the Sims 3/4, Factorio, Grimrock, …). A standard/root
+  deploy cannot express that; these need a bespoke handler decision.
+- **9 games — `stub_only_no_executable`**: upstream ships only a
+  `registerGameStub` placeholder (Cyberpunk 2077, Starfield, Palworld,
+  DMC5, Mount & Blade II, RE2/RE3 Remake, Subnautica ×2). No executable is
+  registered anywhere in that repo, so there is nothing honest to adapt.
+
+Bespoke kinds across all manifests (entries / games): `query_path` 74/74,
+`setup` 58/58, `installer` 36/36, `mod_type_test` 31/19, `supported_tools`
+23/23, `requires_launcher` 21/21, `mod_type_path` 19/14, `get_game_version`
+19/19, `query_mod_path` 16/16, `load_order` 10/10, `required_extensions`
+9/9, `executable` 9/9 (the stubs), `platform_gate` 1/1 (MSFS registers only
+on win32; the shim fakes the platform for that one load and flags it).
+
+Adapter warnings worth knowing: `nexus_domain_assumed_from_game_id` (no
+manifest records a Nexus domain; Vortex ids usually equal the slug but e.g.
+`skyrimse` → `skyrimspecialedition` differs — verify before browse works),
+`gog_app_id_unmapped` (custom definitions have no GOG field), and one
+`bespoke:<kind>` warning per manifest bespoke entry.
+
+**Oblivion Remastered is not in vortex-games**: `game-oblivion` is the
+classic (Steam 22330). Amethyst already ships a native Oblivion Remastered
+handler, so Remastered needs no manifest; the GPD steps below use the native
+handler for it and the classic-`oblivion` manifest only as an adapter sanity
+check.
+
+## Bloodlines worked example (proven by the selftest)
+
+`definition_for_game("vampirebloodlines")` validates and yields the survey's
+worked example: `game_id vampirebloodlines`, `exe_name Vampire.exe`,
+`deploy_type standard`, `mod_data_path Vampire`, `steam_id 2600`,
+`nexus_game_domain vampirebloodlines`,
+`vortex_mod_types {"vtmb-up-modtype": {"dest": "Unofficial_Patch"}}`.
+
+**Open question Q1 (unchanged, not guessed):** the archive layouts of the
+Unofficial Patch and Caine mods. The adapter therefore emits only the
+`vortex_mod_types` destination from the manifest and invents **no**
+routing/install matcher for `vtmb-up-modtype` (its Vortex `test()` is
+"folder non-empty", which must not be copied). Confirming Q1 on the GPD is
+part of the test steps below.
+
+## Regenerate / CI
+
+```sh
+PIN=$(python3 -c "import json;print(json.load(open('tools/vortex-shim/vortex-games.pin.json'))['commit'])")
+curl -sL "https://github.com/Nexus-Mods/vortex-games/archive/$PIN.tar.gz" | tar xz -C /tmp
+node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN          # rewrite manifests
+node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN --check  # CI mode: diff vs committed
+python3 tools/vortex-shim/validate_schema.py
+PYTHONPATH=src python3 -m Utils.games._vortex_adapter_selftest
+```
+
+CI (`.github/workflows/vortex-manifests.yml`) runs the check + schema +
+selftest on any shim/manifest/adapter change. Bump the pin deliberately:
+edit `vortex-games.pin.json`, regenerate, review the diff, commit together.
+
+## GPD test steps (exact)
+
+Prereqs: this branch's build installed on the GPD; Bloodlines (Steam 2600)
+installed; Nexus account signed in (Premium for direct download, otherwise
+use the manual/`nxm` path). **Do not restart plugin_loader/Decky while a
+download is streaming.** Recommended deploy mode on the handheld:
+`symlink` (hardlinks need staging and game on one filesystem).
+
+### 1. Bloodlines first — define the game from the manifest
+
+```sh
+# Generate the definition exactly as the runtime adapter will:
+PYTHONPATH=src python3 -c "
+import json; from Utils.games.vortex_adapter import definition_for_game
+d = definition_for_game('vampirebloodlines')
+print(json.dumps({'definition': d['definition'], 'warnings': d['warnings']}))" > /tmp/vtmb-definition.json
+```
+
+Then drive headless Amethyst over stdio (`amethyst-mod-manager-cli headless
+--stdio`, one JSON-RPC object per line; poll `.start` jobs with `jobs.get`):
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"system.handshake","params":{"protocol_version":1,"client":{"name":"gpd-smoke","version":"0"}}}
+{"jsonrpc":"2.0","id":2,"method":"games.custom.validate","params":{"definition":<definition from /tmp/vtmb-definition.json>}}
+{"jsonrpc":"2.0","id":3,"method":"games.custom.save.plan","params":{"definition":<same definition>}}
+{"jsonrpc":"2.0","id":4,"method":"games.custom.save.start","params":{"definition":<same definition>,"revision":"<revision returned by the plan in id 3>"}}
+```
+
+Pass criteria: validate returns the definition with
+`vortex_mod_types.vtmb-up-modtype.dest == "Unofficial_Patch"`; the save job
+succeeds; `games.list {"configured_only":false}` now includes
+`vampirebloodlines`. Note Q1: before installing the Unofficial Patch, check
+its real archive layout (loose files vs `.exe` installer, target folder) and
+record whether a routing/install rule is needed to land content in
+`Unofficial_Patch/` — do not assume the mod-type destination alone routes it.
+
+### 2. Bloodlines — configure, browse, install, deploy (Mods-tab path)
+
+```json
+{"jsonrpc":"2.0","id":5,"method":"games.configure.start","params":{"game":"vampirebloodlines","game_path":"<Steam library>/steamapps/common/Vampire The Masquerade - Bloodlines","deploy_mode":"symlink"}}
+{"jsonrpc":"2.0","id":6,"method":"nexus.mods.search.start","params":{"game":"vampirebloodlines","mode":"browse","sort":"popular","limit":10}}
+{"jsonrpc":"2.0","id":7,"method":"nexus.download.start","params":{"game":"vampirebloodlines","mod_id":<id from search>,"file_id":<main file id from nexus.mods.files.start>}}
+{"jsonrpc":"2.0","id":8,"method":"downloads.install.start","params":{"game":"vampirebloodlines","profile":"default","archive_id":"<id from downloads.list>","installer_policy":"defaults"}}
+{"jsonrpc":"2.0","id":9,"method":"mods.list","params":{"game":"vampirebloodlines","profile":"default"}}
+{"jsonrpc":"2.0","id":10,"method":"deploy.start","params":{"game":"vampirebloodlines","profile":"default"}}
+```
+
+Pass criteria: search returns Bloodlines mods (proves
+`nexus_game_domain`); download+install complete (FOMOD archives: `defaults`
+policy, or `installer_choices_required` → answer via
+`installers.sessions.*`); `mods.list` shows the mod; deploy job succeeds and
+files appear under `<game>/Vampire/` (and `Unofficial_Patch/` only once Q1
+routing is confirmed). Enable/reorder/deploy are separate steps — enable
+with `mods.set_enabled.start`, deploy again after changes.
+
+### 3. Oblivion Remastered — native handler sanity (no manifest)
+
+```json
+{"jsonrpc":"2.0","id":11,"method":"games.list","params":{"configured_only":false}}
+{"jsonrpc":"2.0","id":12,"method":"games.configure.start","params":{"game":"<game id exactly as games.list reports it>","game_path":"<Steam library>/steamapps/common/Oblivion Remastered","deploy_mode":"symlink"}}
+{"jsonrpc":"2.0","id":13,"method":"nexus.mods.search.start","params":{"game":"<same id>","mode":"browse","sort":"popular","limit":10}}
+```
+
+Pass criteria: the native Remastered handler is listed (it is **not** a
+custom definition and must not be overwritten by the classic-`oblivion`
+manifest), configures against the Steam install, and Nexus browse returns
+Remastered mods. As an adapter sanity check only, also run
+`definition_for_game("oblivion")` locally and confirm it yields the classic
+game (`oblivion.exe`, `Data`, Steam `22330`) — do not save it over the
+Remastered handler.

@@ -44,6 +44,7 @@ install_data(
 install_data(
   'docs' / 'headless.md',
   'docs' / 'manager-plugins.md',
+  'docs' / 'vortex-bridge.md',
   install_dir: get_option('datadir') / 'doc' / meson.project_name(),
 )
 

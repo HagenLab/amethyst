@@ -1,0 +1,12 @@
+{
+  "name": "amethyst-vortex-shim",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Recording Vortex-API shim + manifest generator for Amethyst custom-game definitions. No dependencies; Node >= 18.",
+  "type": "commonjs",
+  "license": "GPL-3.0-only",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "check": "node generate.js --source ${VORTEX_GAMES_DIR:-/tmp/vortex-games} --check"
+  }
+}

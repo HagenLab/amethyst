@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/HagenLab/amethyst/blob/main/tools/vortex-shim/schema.json",
+  "title": "Amethyst Vortex recording-shim manifest",
+  "description": "Declarative record of one Vortex game extension's registrations, harvested by running main(context) against the recording shim (tools/vortex-shim). SPDX-License-Identifier: GPL-3.0-only",
+  "type": "object",
+  "required": ["schema_version", "source", "attribution", "status", "errors", "game", "mod_types", "installers", "tools", "bespoke"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "source": {
+      "type": "object",
+      "required": ["repo", "commit", "extension_dir"],
+      "properties": {
+        "repo": { "type": "string" },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "extension_dir": { "type": "string", "pattern": "^game-" },
+        "extension_file": { "type": "string" },
+        "info_name": { "type": ["string", "null"] },
+        "info_version": { "type": ["string", "null"] },
+        "info_author": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "attribution": {
+      "type": "object",
+      "required": ["license", "copyright", "notice"],
+      "properties": {
+        "license": { "type": "string" },
+        "copyright": { "type": "string" },
+        "notice": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "status": { "enum": ["ok", "partial", "failed"] },
+    "errors": { "type": "array", "items": { "type": "string" } },
+    "game": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["id", "name", "executable", "query_mod_path", "steam_app_ids", "gog_app_ids"],
+          "properties": {
+            "id": { "type": ["string", "null"] },
+            "name": { "type": ["string", "null"] },
+            "short_name": { "type": ["string", "null"] },
+            "merge_mods": { "type": ["boolean", "null"] },
+            "stub_only": { "type": "boolean" },
+            "executable": { "$ref": "#/$defs/probedPath" },
+            "query_mod_path": { "$ref": "#/$defs/probedPath" },
+            "required_files": { "type": "array", "items": { "type": "string" } },
+            "steam_app_ids": { "type": "array", "items": { "type": "string" } },
+            "gog_app_ids": { "type": "array", "items": { "type": "string" } }
+          },
+          "additionalProperties": true
+        }
+      ]
+    },
+    "mod_types": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "path", "test"],
+        "properties": {
+          "id": { "type": ["string", "null"] },
+          "priority": { "type": ["number", "null"] },
+          "supported_for_game": { "type": ["boolean", "null"] },
+          "path": { "$ref": "#/$defs/probedPath" },
+          "test": {
+            "type": "object",
+            "properties": { "status": { "const": "bespoke" }, "fn": { "type": ["string", "null"] } },
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "installers": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+    "tools": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+    "has_load_order": { "type": "boolean" },
+    "has_load_order_page": { "type": "boolean" },
+    "required_extensions": { "type": "array", "items": { "type": "string" } },
+    "store_lookups": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+    "external_modules": { "type": "array", "items": { "type": "string" } },
+    "registrations": { "type": "object", "additionalProperties": true },
+    "bespoke": {
+      "type": "array",
+      "description": "Everything that could not be expressed declaratively. Each entry must say what was not translated and why.",
+      "items": {
+        "type": "object",
+        "required": ["kind", "detail"],
+        "properties": {
+          "kind": { "type": "string" },
+          "detail": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "probedPath": {
+      "type": "object",
+      "required": ["value", "status"],
+      "properties": {
+        "value": { "type": ["string", "null"] },
+        "status": { "enum": ["recorded", "bespoke"] },
+        "detail": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

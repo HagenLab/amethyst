@@ -19,7 +19,9 @@ decky/
 .claude/settings.json
 .mcp.json
 **/__pycache__/
-/tools
+/tools/*
+!/tools/vortex-shim/
+!/tools/vortex-shim/**
 AmethystModManager-AppImage/
 *.AppImage.zsync
 src/appimage/dist/
