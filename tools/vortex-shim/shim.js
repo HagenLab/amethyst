@@ -21,7 +21,13 @@ const fs = require('fs');
 
 const FAKE_GAME = '/__GAME__';
 const PROBE_TIMEOUT_MS = 1500;
-const HOST_PLATFORM = process.platform;
+// Recorded platforms are FIXED, never the generator host's platform:
+// comparing manifests across hosts (Linux CI vs a Windows dev box) must
+// not change primaries. Pass 1 always loads as linux; executable probes
+// additionally flip to win32, and load-time platform consts get a second
+// win32 load. A win32 host therefore records exactly what Linux CI does.
+const BASE_PLATFORM = 'linux';
+const OTHER_PLATFORM = 'win32';
 
 function isFn(v) { return typeof v === 'function'; }
 
@@ -540,20 +546,23 @@ async function runExtension(extDir) {
   // A few extensions gate registerGame itself on win32 (e.g. MSFS). Vortex
   // registers those games only on Windows; to record them at build time we
   // run that one load with platform faked to win32 and flag it bespoke.
+  // Otherwise pass 1 always loads under BASE_PLATFORM (linux) explicitly,
+  // so the recording never depends on the generator host's platform.
   let forcedPlatform = null;
   let srcText = '';
+  setPlatform(BASE_PLATFORM);
   try {
     srcText = fs.readFileSync(entry, 'utf8');
     if (/process\.platform\s*===\s*'win32'\)\s*\{[\s\S]{0,600}registerGame\(/.test(srcText)) {
-      setPlatform('win32');
+      setPlatform(OTHER_PLATFORM);
       forcedPlatform = 'win32';
     }
-  } catch { /* keep host platform */ }
+  } catch { /* keep base platform */ }
   const pass1 = await loadPass(rec);
   const api = pass1.api;
   const loadError = pass1.loadError;
   const mainError = pass1.mainError;
-  setPlatform(HOST_PLATFORM);
+  setPlatform(BASE_PLATFORM);
 
   const bespoke = [];
   const errors = [];
@@ -574,16 +583,18 @@ async function runExtension(extDir) {
     // extensions pick the exe by statSync()-ing candidates (fallout3ng vs
     // fallout3, Kenshi GOG vs Steam, Kingdom Come Epic vs Steam) or by
     // process.platform (StardewValley vs "Stardew Valley.exe"). Scenario
-    // order matters: the first scenario (host platform, nothing exists)
-    // is the extension's own default branch and becomes the primary exe;
-    // every other distinct result is recorded as an alternate. Vortex has
-    // used both executable() and executable(discoveryPath) signatures.
+    // order matters: the first scenario (fixed linux base platform,
+    // nothing exists) is the extension's own default branch and becomes
+    // the primary exe; every other distinct result is recorded as an
+    // alternate. Platforms are the fixed linux/win32 pair regardless of
+    // the generator host. Vortex has used both executable() and
+    // executable(discoveryPath) signatures.
     async function probeExecutableVariants(fn, thisArg, disc, recPass) {
       const scenarios = [
-        { platform: HOST_PLATFORM, existsAll: false },
-        { platform: HOST_PLATFORM, existsAll: true },
-        { platform: 'win32', existsAll: false },
-        { platform: 'win32', existsAll: true },
+        { platform: BASE_PLATFORM, existsAll: false },
+        { platform: BASE_PLATFORM, existsAll: true },
+        { platform: OTHER_PLATFORM, existsAll: false },
+        { platform: OTHER_PLATFORM, existsAll: true },
       ];
       const results = [];
       let lastError = null;
@@ -592,7 +603,7 @@ async function runExtension(extDir) {
         recPass.fsExistsAll = s.existsAll;
         let r = await probe(fn, thisArg, [FAKE_GAME]);
         if (!r.ok || typeof r.value !== 'string' || !r.value) r = await probe(fn, thisArg, [disc]);
-        setPlatform(HOST_PLATFORM);
+        setPlatform(BASE_PLATFORM);
         recPass.fsExistsAll = false;
         if (r.ok && typeof r.value === 'string' && r.value) {
           const v = relativize(r.value) || r.value.replace(/\\/g, '/');
@@ -620,9 +631,9 @@ async function runExtension(extDir) {
       // platform flips alone; reload once under win32 to harvest it.
       if (/const\s+\w+\s*=\s*process\.platform/.test(srcText) && executable.status === 'recorded') {
         const rec2 = makeRecording();
-        setPlatform('win32');
+        setPlatform(OTHER_PLATFORM);
         await loadPass(rec2);
-        setPlatform(HOST_PLATFORM);
+        setPlatform(BASE_PLATFORM);
         const raw2 = rec2.games[0];
         if (raw2) {
           const f2 = snapshotGame(raw2);

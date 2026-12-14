@@ -41,19 +41,36 @@ const ATTRIBUTION = {
 
 function parseArgs(argv) {
   const args = { check: false, only: null, source: null, out: defaultOut, pin: null };
-  const operand = (i, flag) => {
-    const v = argv[i + 1];
-    if (v === undefined || v.startsWith('--')) throw new Error(`${flag} requires a value`);
-    return v;
-  };
+  // Values may be given as `--flag value` or `--flag=value`. The = form is
+  // the unambiguous way to pass a value that itself starts with `--`
+  // (e.g. `--only=--foo`); an empty value is always rejected (an empty
+  // --only would silently disable filtering and regenerate everything).
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a === '--check') args.check = true;
-    else if (a === '--source') args.source = operand(i++, a);
-    else if (a === '--out') args.out = operand(i++, a);
-    else if (a === '--only') args.only = operand(i++, a);
-    else if (a === '--pin') {
-      args.pin = operand(i++, a);
+    const eq = a.indexOf('=');
+    const flag = eq > 0 ? a.slice(0, eq) : a;
+    const inline = eq > 0 ? a.slice(eq + 1) : undefined;
+    const operand = () => {
+      let v = inline;
+      if (v === undefined) {
+        v = argv[i + 1];
+        if (v === undefined || v.startsWith('--')) {
+          throw new Error(`${flag} requires a value (use ${flag}=<value> for values starting with --)`);
+        }
+        i += 1;
+      }
+      if (v === '') throw new Error(`${flag} requires a non-empty value`);
+      return v;
+    };
+    if (flag === '--check') {
+      if (inline !== undefined) throw new Error('--check takes no value');
+      args.check = true;
+    }
+    else if (flag === '--source') args.source = operand();
+    else if (flag === '--out') args.out = operand();
+    else if (flag === '--only') args.only = operand();
+    else if (flag === '--pin') {
+      args.pin = operand();
       if (!/^[0-9a-f]{40}$/.test(args.pin)) throw new Error(`--pin must be a 40-char commit sha, got: ${args.pin}`);
     } else throw new Error(`unknown argument: ${a}`);
   }
@@ -83,7 +100,7 @@ function main() {
   try {
     args = parseArgs(process.argv.slice(2));
   } catch (e) {
-    process.stderr.write(`generate.js: ${e.message}\nusage: generate.js --source <vortex-games-dir> [--check] [--only <substring>] [--out <dir>] [--pin <40-char sha>]\n`);
+    process.stderr.write(`generate.js: ${e.message}\nusage: generate.js --source <vortex-games-dir> [--check] [--only <substring>] [--out <dir>] [--pin <40-char sha>] (values may use --flag=value form)\n`);
     process.exit(2);
   }
   if (!args.source) { process.stderr.write('generate.js: --source <vortex-games-dir> is required\n'); process.exit(2); }
