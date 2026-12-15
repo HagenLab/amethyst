@@ -214,8 +214,17 @@ jobs:
           # making the ancestry check below lie (a rerun >depth commits
           # behind would overwrite a newer release), so unshallow first;
           # if ancestry still cannot be decided, fail closed below.
-          git fetch --unshallow --filter=blob:none origin main "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}" 2>/dev/null \
-            || git fetch --filter=blob:none origin main "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          # The tag refspec is only requested when the tag already exists on
+          # the remote - otherwise the fetch fails ("couldn't find remote
+          # ref") and the first publish could never create the release.
+          # Unquoted $TAG_REFSPEC below is intentional (empty when absent).
+          if git ls-remote --exit-code origin "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            TAG_REFSPEC="+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          else
+            TAG_REFSPEC=""
+          fi
+          git fetch --unshallow --filter=blob:none origin main $TAG_REFSPEC 2>/dev/null \
+            || git fetch --filter=blob:none origin main $TAG_REFSPEC
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
             CURRENT_TAG_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
             if [ "$CURRENT_TAG_SHA" != "$GITHUB_SHA" ]; then
