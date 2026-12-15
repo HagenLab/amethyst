@@ -188,16 +188,28 @@ line 2 returns `"load_failures":[]` and `"games":[...]` including
 
 ### 1. Bloodlines first — define the game from the manifest
 
+This step imports the source tree, so run it from a checkout — the AppImage
+alone (Option A) has no importable `src/` on the host `python3`, and host
+`python3` also lacks the vendored deps/`amethyst_filegraph.abi3.so` the import
+chain needs. Use the Option B checkout (`~/.local/share/amethyst`; clone
+`HagenLab/amethyst` there first if you only installed the AppImage, and
+download `amethyst_filegraph.abi3.so` into its `src/` per Option B — no Rust
+toolchain needed) and its venv python, from the checkout root:
+
 ```sh
+cd ~/.local/share/amethyst
 # Generate the definition exactly as the runtime adapter will:
-PYTHONPATH=src python3 -c "
+PYTHONPATH=src .venv/bin/python -c "
 import json; from Utils.games.vortex_adapter import definition_for_game
 d = definition_for_game('vampirebloodlines')
 print(json.dumps({'definition': d['definition'], 'warnings': d['warnings']}))" > /tmp/vtmb-definition.json
 ```
 
-Then drive headless Amethyst over stdio (`amethyst-mod-manager-cli headless
---stdio`, one JSON-RPC object per line; poll `.start` jobs with `jobs.get`):
+Then drive headless Amethyst over stdio via the AppImage installed in §0
+(`~/Applications/AmethystModManager-x86_64.AppImage headless --stdio`, one
+JSON-RPC object per line; poll `.start` jobs with `jobs.get`) — do not use
+bare `amethyst-mod-manager-cli` here: §0 removes that PATH wrapper when it is
+the only one present:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"system.handshake","params":{"protocol_version":1,"client":{"name":"gpd-smoke","version":"0"}}}

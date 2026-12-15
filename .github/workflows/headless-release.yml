@@ -208,15 +208,29 @@ jobs:
           SHORT_SHA='${{ steps.stage.outputs.short_sha }}'
           TITLE="Headless Rolling Build (${VERSION} @ ${SHORT_SHA})"
 
-          # Blobless shallow fetch to prevent stale re-runs of older main commits
-          # from moving headless-latest backwards.
-          git fetch --filter=blob:none --depth=50 origin main "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}" 2>/dev/null \
-            || git fetch --filter=blob:none --depth=50 origin main
+          # Blobless full-history fetch to prevent stale re-runs of older main
+          # commits from moving headless-latest backwards. A depth-limited
+          # fetch can leave GITHUB_SHA disconnected from the tag's history,
+          # making the ancestry check below lie (a rerun >depth commits
+          # behind would overwrite a newer release), so unshallow first;
+          # if ancestry still cannot be decided, fail closed below.
+          git fetch --unshallow --filter=blob:none origin main "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}" 2>/dev/null \
+            || git fetch --filter=blob:none origin main "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
             CURRENT_TAG_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
-            if [ "$CURRENT_TAG_SHA" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$CURRENT_TAG_SHA" 2>/dev/null; then
-              echo "Tag ${RELEASE_TAG} (${CURRENT_TAG_SHA}) is already newer than ${GITHUB_SHA}; skipping stale push publish."
-              exit 0
+            if [ "$CURRENT_TAG_SHA" != "$GITHUB_SHA" ]; then
+              set +e
+              git merge-base --is-ancestor "$GITHUB_SHA" "$CURRENT_TAG_SHA" 2>/dev/null
+              ancestor_status=$?
+              set -e
+              if [ "$ancestor_status" -eq 0 ]; then
+                echo "Tag ${RELEASE_TAG} (${CURRENT_TAG_SHA}) is already newer than ${GITHUB_SHA}; skipping stale push publish."
+                exit 0
+              fi
+              if [ "$ancestor_status" -ne 1 ]; then
+                echo "ERROR: could not determine ancestry of ${GITHUB_SHA} vs ${RELEASE_TAG} (${CURRENT_TAG_SHA}) (git exit ${ancestor_status}); refusing to publish over the rolling release." >&2
+                exit 1
+              fi
             fi
           fi
 
@@ -249,13 +263,14 @@ jobs:
               --notes-file release-notes.md
           fi
 
-          META="$(gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --json tagName,isPrerelease,isLatest,assets)"
+          # NOTE: `gh release view --json` has no isLatest field (gh exits 1
+          # with "Unknown JSON field"); isPrerelease is the supported check.
+          META="$(gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --json tagName,isPrerelease,assets)"
           echo "$META"
           python3 -c '
           import json, sys
           meta = json.loads(sys.argv[1])
           assert meta["isPrerelease"] is True, f"Expected prerelease=True, got {meta}"
-          assert meta["isLatest"] is False, f"Expected isLatest=False, got {meta}"
           names = {a["name"] for a in meta["assets"]}
           expected = {"AmethystModManager-x86_64.AppImage", "amethyst_filegraph.abi3.so", "SHA256SUMS.txt"}
           assert names == expected, f"Unexpected release assets: {names} != {expected}"

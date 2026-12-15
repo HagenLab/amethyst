@@ -40,6 +40,7 @@ import textwrap
 import threading
 import time
 import unittest
+from unittest import mock
 from typing import Any
 
 APPIMAGE_GLOBS = ("*Amethyst*.AppImage", "*amethyst*.AppImage")
@@ -498,8 +499,14 @@ def verify_standalone_abi3_so(
 
     target_so = repo_root / "src" / "amethyst_filegraph.abi3.so"
     had_existing = target_so.exists()
-    backup_bytes = target_so.read_bytes() if had_existing else None
-    shutil.copy2(filegraph_so, target_so)
+    # `--filegraph-so src/amethyst_filegraph.abi3.so` is a legitimate local
+    # invocation: copying a file onto itself raises SameFileError, and the
+    # restore step would delete the very file under test. Skip staging when
+    # source and target are the same file.
+    same_file = had_existing and filegraph_so.samefile(target_so)
+    backup_bytes = target_so.read_bytes() if had_existing and not same_file else None
+    if not same_file:
+        shutil.copy2(filegraph_so, target_so)
     try:
         print(
             f"[info] testing standalone {filegraph_so.name} on Python "
@@ -511,7 +518,9 @@ def verify_standalone_abi3_so(
             label="standalone-abi3-so",
         )
     finally:
-        if had_existing and backup_bytes is not None:
+        if same_file:
+            pass
+        elif had_existing and backup_bytes is not None:
             target_so.write_bytes(backup_bytes)
         else:
             target_so.unlink(missing_ok=True)
@@ -627,6 +636,25 @@ class SmokeHarnessSelfTest(unittest.TestCase):
                     label="fake-polluted",
                     extra_env={"FAKE_POLLUTE_STDOUT": "1"},
                 )
+
+    def test_standalone_abi3_accepts_in_place_so_path(self) -> None:
+        # `--filegraph-so src/amethyst_filegraph.abi3.so` must not trip
+        # SameFileError on copy, nor delete the file under test on restore.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "src" / "amethyst_filegraph.abi3.so"
+            target.parent.mkdir()
+            target.write_bytes(b"fake-abi3")
+            seen: dict[str, Any] = {}
+
+            def fake_smoke(cmd: list[str], vtmb: dict[str, Any], label: str) -> None:
+                seen["cmd"] = cmd
+                seen["bytes_at_test_time"] = target.read_bytes()
+
+            with mock.patch.object(sys.modules[__name__], "run_headless_rpc_smoke", fake_smoke):
+                verify_standalone_abi3_so(target, root, self.SAMPLE_VTMB)
+            self.assertEqual(seen["bytes_at_test_time"], b"fake-abi3")
+            self.assertEqual(target.read_bytes(), b"fake-abi3")
 
     def test_rpc_smoke_rejects_handler_load_failures(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
