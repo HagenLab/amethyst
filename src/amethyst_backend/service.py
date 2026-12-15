@@ -5372,6 +5372,7 @@ class AmethystService:
                 staging_dir=staging_dir,
                 is_bg3=self._safe_attr(game, "game_id", "") == "baldurs_gate_3",
                 nexus_meta=requirement_state.metas.get(entry.name),
+                profile_dir=profile_dir,
             )
             if not entry.is_separator:
                 link = links.get(entry.name)
@@ -8566,10 +8567,12 @@ class AmethystService:
         }
 
     def _mod_summary(self, entry: Any, *, index: int, priority: int | None,
-                     staging_dir: Path, is_bg3: bool, nexus_meta: Any = None) -> dict[str, Any]:
+                     staging_dir: Path, is_bg3: bool, nexus_meta: Any = None,
+                     profile_dir: Path | None = None) -> dict[str, Any]:
         if entry.is_separator:
             return {
                 "kind": "separator",
+                "installer_type": None,
                 "name": entry.name,
                 "display_name": entry.display_name,
                 "index": index,
@@ -8716,8 +8719,19 @@ class AmethystService:
                     update_available = update_available or state.get("has_update", False)
             except (OSError, ValueError):
                 pass
+        # FOMOD-installed mods persist their selections in the profile
+        # (<profile>/fomod/<mod>.json, written at install time); its presence
+        # is the deterministic marker clients gate "configure installer" on (#28).
+        installer_type = None
+        if profile_dir is not None and safe_name:
+            try:
+                if (Path(profile_dir) / "fomod" / f"{entry.name}.json").is_file():
+                    installer_type = "fomod"
+            except OSError:
+                installer_type = None
         return {
             "kind": "mod",
+            "installer_type": installer_type,
             "name": entry.name,
             "display_name": entry.display_name,
             "index": index,

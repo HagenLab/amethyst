@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from .jobs import JobError
 
 
@@ -12,6 +14,75 @@ def _visible(step, flags, context):
         version_pass=True, loose_files=loose))
 
 
+def _norm_dest(value: str) -> str:
+    return value.replace("\\", "/").strip("/").lower()
+
+
+def destination_conflicts(destinations, owners) -> dict:
+    """Overlap between one FOMOD option's destinations and installed mods' files (#28).
+
+    *destinations*: ``[{"path": str, "folder": bool}]`` (mod-root-relative);
+    *owners*: ``{normalized rel path: {mod folder names}}`` for enabled mods in
+    the profile staging tree. A file destination conflicts on an exact path
+    match; a folder destination conflicts on any owner file at or under it.
+    Returns ``{"mods": [...], "file_count": int, "files": [...≤20]}``."""
+    mods: set[str] = set()
+    files: list[str] = []
+    count = 0
+    for dest in destinations or []:
+        path = _norm_dest(str(dest.get("path") or ""))
+        if not path:
+            continue
+        if dest.get("folder"):
+            hits = sorted(p for p in owners if p == path or p.startswith(path + "/"))
+        else:
+            hits = [path] if path in owners else []
+        for hit in hits:
+            count += 1
+            if len(files) < 20:
+                files.append(hit)
+            mods.update(owners.get(hit) or ())
+    return {"mods": sorted(mods), "file_count": count, "files": sorted(files)}
+
+
+def staging_file_owners(game, profile_dir, exclude_mod=None) -> dict:
+    """Map normalized mod-root-relative file paths to owning enabled mods (#28).
+
+    Walks the profile staging tree once. Enabled mods come from the profile
+    modlist (`+`/`*` entries); without a readable modlist every staging folder
+    counts as installed. *exclude_mod* (the mod being installed/reinstalled)
+    is skipped so a mod never conflicts with its own previous files. Any
+    failure degrades to ``{}``: conflict reporting must never break inspect."""
+    try:
+        from Utils.mods.copy import resolve_target_staging
+        from Utils.mods.modlist import read_modlist
+
+        staging_root = Path(resolve_target_staging(game, profile_dir))
+        if not staging_root.is_dir():
+            return {}
+        enabled = None
+        try:
+            enabled = {e.name.casefold() for e in read_modlist(profile_dir / "modlist.txt")
+                       if e.enabled and not e.is_separator}
+        except Exception:
+            enabled = None
+        exclude = str(exclude_mod or "").casefold()
+        owners: dict[str, set[str]] = {}
+        for folder in staging_root.iterdir():
+            if not folder.is_dir() or folder.name.casefold() == exclude:
+                continue
+            if enabled is not None and folder.name.casefold() not in enabled:
+                continue
+            for path in folder.rglob("*"):
+                if path.is_file():
+                    rel = _norm_dest(path.relative_to(folder).as_posix())
+                    if rel:
+                        owners.setdefault(rel, set()).add(folder.name)
+        return owners
+    except Exception:
+        return {}
+
+
 def describe_choices(prepared):
     from Utils.fomod.installer import (
         describe_dependency, get_default_install_selections,
@@ -22,34 +93,65 @@ def describe_choices(prepared):
     context = prepared.fomod_context
     installed, active, loose = context
     defaults = get_default_install_selections(config, *context)
+    # Deterministic conflict surface (#28): per-option destinations plus the
+    # files/mods they would land on in this profile's staging tree, so a client
+    # can prompt instead of silently installing conflicting defaults.
+    owners = {}
+    try:
+        owners = staging_file_owners(
+            prepared.game, prepared.profile_dir,
+            exclude_mod=getattr(prepared, "mod_name", None))
+    except Exception:
+        owners = {}
     flags = {}
     steps = []
+    default_conflicts = False
     for index, step in enumerate(config.steps):
         visible = _visible(step, flags, context)
         selected = get_default_selections(
             step, flags, installed, active, loose)
+        groups = []
+        for group in step.groups:
+            options = []
+            for plugin in group.plugins:
+                destinations = [{
+                    "path": _norm_dest(fi.destination_path),
+                    "folder": bool(fi.is_folder),
+                } for fi in plugin.files]
+                conflicts = destination_conflicts(destinations, owners)
+                if conflicts["file_count"] and plugin.name in selected.get(group.name, []):
+                    default_conflicts = True
+                options.append({
+                    "name": plugin.name,
+                    "description": plugin.description,
+                    "type_by_default": resolve_plugin_type(
+                        plugin, flags, installed, active, loose),
+                    "destinations": destinations,
+                    "conflicts": conflicts,
+                })
+            groups.append({
+                "name": group.name,
+                "label": group.display_name or group.name,
+                "type": group.group_type,
+                "default_selected": selected.get(group.name, []),
+                "options": options,
+            })
         steps.append({
             "index": str(index),
             "name": step.name,
             "visible_by_default": visible,
             "visibility_condition": (describe_dependency(step.visible_condition)
                                      if step.visible_condition else None),
-            "groups": [{
-                "name": group.name,
-                "label": group.display_name or group.name,
-                "type": group.group_type,
-                "default_selected": selected.get(group.name, []),
-                "options": [{
-                    "name": plugin.name,
-                    "description": plugin.description,
-                    "type_by_default": resolve_plugin_type(
-                        plugin, flags, installed, active, loose),
-                } for plugin in group.plugins],
-            } for group in step.groups],
+            "groups": groups,
         })
         if visible:
             flags = update_flags(step, defaults[str(index)], flags)
-    return {"defaults": defaults, "steps": steps}
+    result = {"defaults": defaults, "steps": steps,
+              "default_conflicts": default_conflicts}
+    saved = getattr(prepared, "saved_fomod_selections", None)
+    if saved:
+        result["saved_selections"] = saved
+    return result
 
 
 def validate_choices(prepared, selections):
