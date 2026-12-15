@@ -28,7 +28,7 @@ APPDIR="${WORK_DIR}/AppDir"
 FINAL_OUTPATH="${SCRIPT_DIR}/dist"
 
 # ── Tooling check ────────────────────────────────────────────────────
-for tool in quick-sharun cc awk find ldd strings unzip wget makepkg pacman; do
+for tool in quick-sharun cc awk find ldd strings unzip wget makepkg pacman innoextract; do
     command -v "$tool" >/dev/null || {
         echo "ERROR: '$tool' not found in PATH" >&2
         exit 1
@@ -244,6 +244,7 @@ quick-sharun \
     /usr/bin/mod-manager               \
     /usr/share/amethyst-mod-manager    \
     /usr/bin/7zzs                      \
+    /usr/bin/innoextract               \
     /usr/bin/vgmstream-cli             \
     /usr/bin/zenity                    \
     /usr/bin/amethyst-bwrap            \
@@ -257,6 +258,10 @@ quick-sharun \
 
 test -x "$APPDIR/bin/vgmstream-cli" || {
     echo "ERROR: vgmstream-cli was not deployed into the AppImage." >&2
+    exit 1
+}
+test -x "$APPDIR/bin/innoextract" || {
+    echo "ERROR: innoextract was not deployed into the AppImage." >&2
     exit 1
 }
 

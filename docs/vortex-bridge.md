@@ -120,24 +120,96 @@ edit `vortex-games.pin.json`, regenerate, review the diff, commit together.
 
 ## GPD test steps (exact)
 
-Prereqs: this branch's build installed on the GPD; Bloodlines (Steam 2600)
-installed; Nexus account signed in (Premium for direct download, otherwise
-use the manual/`nxm` path). **Do not restart plugin_loader/Decky while a
-download is streaming.** Recommended deploy mode on the handheld:
-`symlink` (hardlinks need staging and game on one filesystem).
+Prereqs: this fork's prebuilt headless build installed on the GPD (see §0
+below); Bloodlines (Steam 2600) installed; Nexus account signed in (Premium for
+direct download, otherwise use the manual/`nxm` path). **Do not restart
+plugin_loader/Decky while a shelf download is streaming.** Recommended deploy
+mode on the handheld: `symlink` (hardlinks need staging and game on one
+filesystem).
+
+### 0. Install / update the prebuilt headless artifact on the GPD (Bazzite `x86_64`)
+
+Every merge to `main` publishes a rolling pre-release
+[`headless-latest`](https://github.com/HagenLab/amethyst/releases/tag/headless-latest)
+(`.github/workflows/headless-release.yml`) with:
+
+- `AmethystModManager-x86_64.AppImage` — self-contained Linux `x86_64` AppImage
+  (bundles Python 3.14, `amethyst_filegraph.abi3.so`, `libloot`,
+  `vortex_manifests`, `innoextract`, `7zzs`, `bsdtar`, and `amethyst-bwrap`; its
+  `mod-manager` entrypoint routes `headless --stdio` to `cli.py`).
+- `amethyst_filegraph.abi3.so` — standalone `abi3-py312` extension (works on
+  Bazzite Python 3.14 without Rust or PySide6) for source-tree venv installs.
+- `SHA256SUMS.txt` — SHA-256 digests.
+
+**`find_launcher` precedence note:** `nexus-bridge`'s `find_launcher` checks
+`shutil.which("amethyst-mod-manager-cli")` first, then Flatpak
+`io.github.Amethyst.ModManager`, and only then `~/Applications/*Amethyst*.AppImage`.
+Remove any manual `/usr/local/bin/amethyst-mod-manager-cli` wrapper (or repoint
+it at the AppImage) so Decky's plugin process launches the prebuilt AppImage
+instead of an older `~/.local/share/amethyst` venv checkout:
+
+```sh
+# Option A (recommended): self-contained AppImage in ~/Applications
+mkdir -p ~/Applications
+gh release download headless-latest --repo HagenLab/amethyst \
+  --pattern 'AmethystModManager-x86_64.AppImage' \
+  --output ~/Applications/AmethystModManager-x86_64.AppImage.new --clobber
+# (or with curl:
+#  curl -fsSL https://github.com/HagenLab/amethyst/releases/download/headless-latest/AmethystModManager-x86_64.AppImage \
+#    -o ~/Applications/AmethystModManager-x86_64.AppImage.new)
+chmod +x ~/Applications/AmethystModManager-x86_64.AppImage.new
+mv -f ~/Applications/AmethystModManager-x86_64.AppImage.new ~/Applications/AmethystModManager-x86_64.AppImage
+
+# Clear the manual PATH wrapper so nexus-bridge find_launcher picks ~/Applications/*Amethyst*.AppImage
+# (or rewrite /usr/local/bin/amethyst-mod-manager-cli to `exec "$HOME/Applications/AmethystModManager-x86_64.AppImage" "$@"`):
+sudo rm -f /usr/local/bin/amethyst-mod-manager-cli
+
+# Optional cleanup once verified (Rust toolchain is no longer needed on the GPD):
+brew uninstall rust
+
+# Option B (alternative): keep ~/.local/share/amethyst source + venv without Rust
+# gh release download headless-latest --repo HagenLab/amethyst \
+#   --pattern 'amethyst_filegraph.abi3.so' \
+#   --output ~/.local/share/amethyst/src/amethyst_filegraph.abi3.so --clobber
+```
+
+Smoke-test `system.handshake` (`protocol_version: 1`) and `games.list` directly:
+
+```sh
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"system.handshake","params":{"protocol_version":1,"client":{"name":"gpd-smoke","version":"1.0"}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"games.list","params":{"configured_only":false}}' \
+  | ~/Applications/AmethystModManager-x86_64.AppImage headless --stdio
+```
+
+Pass criteria: line 1 returns `"protocol":{"name":"amethyst.headless","version":1,...}`;
+line 2 returns `"load_failures":[]` and `"games":[...]` including
+`oblivion_remastered`.
 
 ### 1. Bloodlines first — define the game from the manifest
 
+This step imports the source tree, so run it from a checkout — the AppImage
+alone (Option A) has no importable `src/` on the host `python3`, and host
+`python3` also lacks the vendored deps/`amethyst_filegraph.abi3.so` the import
+chain needs. Use the Option B checkout (`~/.local/share/amethyst`; clone
+`HagenLab/amethyst` there first if you only installed the AppImage, and
+download `amethyst_filegraph.abi3.so` into its `src/` per Option B — no Rust
+toolchain needed) and its venv python, from the checkout root:
+
 ```sh
+cd ~/.local/share/amethyst
 # Generate the definition exactly as the runtime adapter will:
-PYTHONPATH=src python3 -c "
+PYTHONPATH=src .venv/bin/python -c "
 import json; from Utils.games.vortex_adapter import definition_for_game
 d = definition_for_game('vampirebloodlines')
 print(json.dumps({'definition': d['definition'], 'warnings': d['warnings']}))" > /tmp/vtmb-definition.json
 ```
 
-Then drive headless Amethyst over stdio (`amethyst-mod-manager-cli headless
---stdio`, one JSON-RPC object per line; poll `.start` jobs with `jobs.get`):
+Then drive headless Amethyst over stdio via the AppImage installed in §0
+(`~/Applications/AmethystModManager-x86_64.AppImage headless --stdio`, one
+JSON-RPC object per line; poll `.start` jobs with `jobs.get`) — do not use
+bare `amethyst-mod-manager-cli` here: §0 removes that PATH wrapper when it is
+the only one present:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"system.handshake","params":{"protocol_version":1,"client":{"name":"gpd-smoke","version":"0"}}}

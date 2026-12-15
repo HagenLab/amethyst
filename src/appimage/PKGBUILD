@@ -15,8 +15,10 @@
 #   * /usr/bin/amethyst-bwrap - unprivileged Bubblewrap fallback used only
 #                               when the host has no `bwrap`
 #
-# bsdtar is still staged outside this package - it would conflict with the
-# libarchive package.
+# Deployed alongside this package by make-appimage.sh:
+#   * /usr/bin/innoextract - Inno Setup .exe extractor (official Arch package)
+#   * /usr/bin/bsdtar      - staged outside this package so it doesn't conflict
+#                            with libarchive
 #
 # pkgver is read from src/version.py at makepkg time.
 
@@ -34,7 +36,7 @@ license=('GPL-3.0-only')
 # blank. Same "must exist on disk for quick-sharun to deploy" reasoning.
 # qt6-multimedia-ffmpeg supplies the decoder backend used by audio previews.
 depends=('python' 'pyside6' 'qt6-wayland' 'qt6-imageformats'
-         'qt6-multimedia' 'qt6-multimedia-ffmpeg' 'bubblewrap')
+         'qt6-multimedia' 'qt6-multimedia-ffmpeg' 'bubblewrap' 'innoextract')
 # `zenity` is listed as a conflict because we ship our own /usr/bin/zenity
 # (Utils/portal_filechooser.py falls back to it when the portal is missing).
 # If the build host happened to have the stock zenity package installed,
@@ -218,4 +220,8 @@ EOF
         "$pkgdir/usr/share/licenses/$pkgname/vgmstream-COPYING"
     install -Dm644 /usr/share/licenses/spdx/LGPL-2.0-or-later.txt \
         "$pkgdir/usr/share/licenses/$pkgname/bubblewrap-LGPL-2.0-or-later.txt"
+    if [ -f /usr/share/licenses/innoextract/LICENSE ]; then
+        install -Dm644 /usr/share/licenses/innoextract/LICENSE \
+            "$pkgdir/usr/share/licenses/$pkgname/innoextract-LICENSE"
+    fi
 }
