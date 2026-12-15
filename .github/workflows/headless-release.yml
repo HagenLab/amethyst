@@ -1,0 +1,274 @@
+name: Headless Artifact
+
+# Builds the Linux x86_64 AppImage (bundling amethyst_filegraph.abi3.so,
+# libloot cp314, vortex_manifests, 7zzs, bsdtar, and innoextract) plus the
+# standalone amethyst_filegraph.abi3.so extension, validates both over real
+# `headless --stdio` JSON-RPC 2.0 on PRs and main pushes, and updates the
+# rolling `headless-latest` GitHub pre-release on merges/pushes to main.
+#
+# Flatpak builds stay disabled here (`build_flatpak: false`): FLATPAK_GPG_*
+# signing secrets belong to upstream tag releases (`release.yml`), which remain
+# untouched.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+      - '.github/workflows/headless-release.yml'
+      - '.github/scripts/**'
+      - 'native/amethyst_filegraph/**'
+      - 'src/appimage/**'
+      - 'src/LOOT/rebuild_libloot.sh'
+      - 'src/requirements-vendor.txt'
+      - 'src/cli.py'
+      - 'src/app_bootstrap.py'
+      - 'src/version.py'
+      - 'src/amethyst_backend/**'
+      - 'src/Utils/filegraph/**'
+      - 'src/Utils/games/vortex_adapter.py'
+      - 'src/Utils/games/vortex_manifests/**'
+      - 'src/Utils/archives/inno.py'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: >-
+          Publish/update the rolling headless-latest GitHub pre-release
+          (only honored when dispatched from refs/heads/main).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: headless-artifact-${{ github.event.pull_request.number || github.ref }}
+  # Cancel superseded PR runs immediately, but let main pushes finish publishing
+  # cleanly (GitHub Actions still drops intermediate queued main runs so the
+  # newest main commit always runs last).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build (x86_64)
+    uses: ./.github/workflows/build.yml
+    with:
+      build_appimage: true
+      build_flatpak: false
+      build_aarch64: false
+      source_ref: ${{ github.event_name != 'pull_request' && github.sha || '' }}
+
+  smoke-test:
+    name: Headless stdio smoke test
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name != 'pull_request' && github.sha || '' }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          cache: 'pip'
+          cache-dependency-path: src/requirements-vendor.txt
+
+      - name: Download x86_64 AppImage artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AmethystModManager-AppImage-x86_64
+          path: artifacts/appimage/
+
+      - name: Download x86_64 Filegraph abi3 extension
+        uses: actions/download-artifact@v4
+        with:
+          name: filegraph-native-x86_64
+          path: artifacts/filegraph/
+
+      - name: Create PySide6-free Python 3.14 venv
+        run: |
+          python -m venv /tmp/amethyst-headless-venv
+          /tmp/amethyst-headless-venv/bin/pip install --quiet --prefer-binary \
+            -r src/requirements-vendor.txt
+
+      - name: Run smoke harness unit selftests
+        run: /tmp/amethyst-headless-venv/bin/python .github/scripts/smoke_test_headless.py --selftest
+
+      - name: Verify AppImage and standalone abi3 .so over headless --stdio
+        run: |
+          set -euo pipefail
+          APPIMAGE="$(find artifacts/appimage -maxdepth 1 -name 'AmethystModManager-*-x86_64.AppImage' -type f | head -1)"
+          if [ -z "$APPIMAGE" ]; then
+            echo "ERROR: could not find built x86_64 AppImage under artifacts/appimage/" >&2
+            ls -la artifacts/appimage/ >&2 || true
+            exit 1
+          fi
+          chmod +x "$APPIMAGE"
+          /tmp/amethyst-headless-venv/bin/python .github/scripts/smoke_test_headless.py \
+            --appimage "$APPIMAGE" \
+            --filegraph-so artifacts/filegraph/amethyst_filegraph.abi3.so \
+            --repo-root "$PWD"
+
+  publish:
+    name: Publish headless-latest pre-release
+    if: >-
+      needs.build.result == 'success'
+      && needs.smoke-test.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && (github.event_name == 'push'
+          || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+    needs: [build, smoke-test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: headless-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download x86_64 AppImage artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AmethystModManager-AppImage-x86_64
+          path: artifacts/appimage/
+
+      - name: Download x86_64 Filegraph abi3 extension
+        uses: actions/download-artifact@v4
+        with:
+          name: filegraph-native-x86_64
+          path: artifacts/filegraph/
+
+      - name: Stage release assets and checksums
+        id: stage
+        run: |
+          set -euo pipefail
+          SRC_APPIMAGE="$(find artifacts/appimage -maxdepth 1 -name 'AmethystModManager-*-x86_64.AppImage' -type f | head -1)"
+          [ -n "$SRC_APPIMAGE" ] || { echo "ERROR: missing x86_64 AppImage artifact" >&2; exit 1; }
+          [ -f artifacts/filegraph/amethyst_filegraph.abi3.so ] || { echo "ERROR: missing amethyst_filegraph.abi3.so" >&2; exit 1; }
+
+          VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/version.py)"
+          [ -n "$VERSION" ] || { echo "ERROR: could not read __version__ from src/version.py" >&2; exit 1; }
+          SHORT_SHA="${GITHUB_SHA:0:8}"
+          BUILT_UTC="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+
+          rm -rf release-assets
+          mkdir -p release-assets
+          install -Dm755 "$SRC_APPIMAGE" release-assets/AmethystModManager-x86_64.AppImage
+          install -Dm755 artifacts/filegraph/amethyst_filegraph.abi3.so release-assets/amethyst_filegraph.abi3.so
+          (
+            cd release-assets
+            sha256sum AmethystModManager-x86_64.AppImage amethyst_filegraph.abi3.so > SHA256SUMS.txt
+          )
+
+          echo "version=$VERSION"     >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "built_utc=$BUILT_UTC" >> "$GITHUB_OUTPUT"
+
+          cat > release-notes.md <<EOF
+          Rolling Linux \`x86_64\` headless-capable build from \`main\` (\`${VERSION}\` @ \`${GITHUB_SHA}\`, built ${BUILT_UTC}).
+
+          ### Assets
+          - \`AmethystModManager-x86_64.AppImage\` — self-contained Linux \`x86_64\` AppImage (bundles Python 3.14, \`amethyst_filegraph.abi3.so\`, \`libloot\`, \`vortex_manifests\`, \`innoextract\`, \`7zzs\`, \`bsdtar\`, and \`amethyst-bwrap\`; \`mod-manager\` routes \`headless --stdio\` to \`cli.py\`).
+          - \`amethyst_filegraph.abi3.so\` — standalone \`abi3-py312\` native extension (compatible with Python 3.12+ / 3.14) for source-tree venv installs without a Rust toolchain.
+          - \`SHA256SUMS.txt\` — SHA-256 digests for both binaries.
+
+          ### GPD / Bazzite install & update (AppImage in \`~/Applications\`, recommended)
+          > **Note (\`find_launcher\` precedence):** \`nexus-bridge\` checks \`shutil.which("amethyst-mod-manager-cli")\` (and Flatpak \`io.github.Amethyst.ModManager\`) **before** \`~/Applications/*Amethyst*.AppImage\`. Remove any manual \`/usr/local/bin/amethyst-mod-manager-cli\` wrapper (or repoint it at the AppImage) so the plugin launches the prebuilt AppImage. Never restart \`plugin_loader\` / Decky while a shelf download is streaming.
+
+          \`\`\`bash
+          mkdir -p ~/Applications
+          gh release download ${RELEASE_TAG} --repo ${GITHUB_REPOSITORY} \\
+            --pattern 'AmethystModManager-x86_64.AppImage' \\
+            --output ~/Applications/AmethystModManager-x86_64.AppImage.new --clobber
+          chmod +x ~/Applications/AmethystModManager-x86_64.AppImage.new
+          mv -f ~/Applications/AmethystModManager-x86_64.AppImage.new ~/Applications/AmethystModManager-x86_64.AppImage
+          sudo rm -f /usr/local/bin/amethyst-mod-manager-cli
+          \`\`\`
+
+          Smoke test:
+          \`\`\`bash
+          printf '%s\n' \\
+            '{"jsonrpc":"2.0","id":1,"method":"system.handshake","params":{"protocol_version":1,"client":{"name":"gpd-smoke","version":"1.0"}}}' \\
+            '{"jsonrpc":"2.0","id":2,"method":"games.list","params":{"configured_only":false}}' \\
+            | ~/Applications/AmethystModManager-x86_64.AppImage headless --stdio
+          \`\`\`
+          EOF
+          sed -i 's/^          //' release-notes.md
+
+      - name: Publish rolling headless-latest pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION='${{ steps.stage.outputs.version }}'
+          SHORT_SHA='${{ steps.stage.outputs.short_sha }}'
+          TITLE="Headless Rolling Build (${VERSION} @ ${SHORT_SHA})"
+
+          # Blobless shallow fetch to prevent stale re-runs of older main commits
+          # from moving headless-latest backwards.
+          git fetch --filter=blob:none --depth=50 origin main "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}" 2>/dev/null \
+            || git fetch --filter=blob:none --depth=50 origin main
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
+            CURRENT_TAG_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+            if [ "$CURRENT_TAG_SHA" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$CURRENT_TAG_SHA" 2>/dev/null; then
+              echo "Tag ${RELEASE_TAG} (${CURRENT_TAG_SHA}) is already newer than ${GITHUB_SHA}; skipping stale push publish."
+              exit 0
+            fi
+          fi
+
+          git push --force origin "${GITHUB_SHA}:refs/tags/${RELEASE_TAG}"
+
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --clobber
+            gh release edit "${RELEASE_TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --prerelease \
+              --target "${GITHUB_SHA}" \
+              --title "${TITLE}" \
+              --notes-file release-notes.md
+            gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --json assets \
+              --jq '.assets[].name' | while IFS= read -r asset; do
+                [ -n "$asset" ] || continue
+                if [ ! -f "release-assets/${asset}" ]; then
+                  echo "Removing stale release asset: ${asset}"
+                  gh release delete-asset "${RELEASE_TAG}" "${asset}" --repo "${GITHUB_REPOSITORY}" --yes
+                fi
+              done
+          else
+            gh release create "${RELEASE_TAG}" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --prerelease \
+              --target "${GITHUB_SHA}" \
+              --title "${TITLE}" \
+              --notes-file release-notes.md
+          fi
+
+          META="$(gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --json tagName,isPrerelease,isLatest,assets)"
+          echo "$META"
+          python3 -c '
+          import json, sys
+          meta = json.loads(sys.argv[1])
+          assert meta["isPrerelease"] is True, f"Expected prerelease=True, got {meta}"
+          assert meta["isLatest"] is False, f"Expected isLatest=False, got {meta}"
+          names = {a["name"] for a in meta["assets"]}
+          expected = {"AmethystModManager-x86_64.AppImage", "amethyst_filegraph.abi3.so", "SHA256SUMS.txt"}
+          assert names == expected, f"Unexpected release assets: {names} != {expected}"
+          ' "$META"
+
+          {
+            echo "### Published \`${RELEASE_TAG}\` pre-release"
+            echo ""
+            echo "- Commit: \`${GITHUB_SHA}\` (\`${VERSION}\`)"
+            echo "- Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}"
+            echo ""
+            echo "#### Checksums"
+            echo '```'
+            cat release-assets/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

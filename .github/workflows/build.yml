@@ -7,7 +7,11 @@ on:
   workflow_call:
     inputs:
       build_appimage:
-        description: Build the AppImage for x86_64 and aarch64
+        description: Build the AppImage for x86_64 (and aarch64 when build_aarch64 is true)
+        type: boolean
+        default: true
+      build_aarch64:
+        description: Include aarch64 alongside x86_64 for native and AppImage builds
         type: boolean
         default: true
       build_flatpak:
@@ -63,9 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x86_64, runner: ubuntu-24.04 }
-          - { arch: aarch64, runner: ubuntu-24.04-arm }
+        include: ${{ inputs.build_aarch64 && fromJSON('[{"arch":"x86_64","runner":"ubuntu-24.04"},{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]') || fromJSON('[{"arch":"x86_64","runner":"ubuntu-24.04"}]') }}
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.arch == 'aarch64' }}
     steps:
@@ -145,9 +147,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x86_64,  runner: ubuntu-26.04 }
-          - { arch: aarch64, runner: ubuntu-26.04-arm }
+        include: ${{ inputs.build_aarch64 && fromJSON('[{"arch":"x86_64","runner":"ubuntu-26.04"},{"arch":"aarch64","runner":"ubuntu-26.04-arm"}]') || fromJSON('[{"arch":"x86_64","runner":"ubuntu-26.04"}]') }}
     runs-on: ${{ matrix.runner }}
     container: ghcr.io/pkgforge-dev/archlinux:latest
     continue-on-error: ${{ matrix.arch == 'aarch64' }}
@@ -193,7 +193,7 @@ jobs:
   # Needed for appimage build on arm/aarch64
   # ────────────────────────────────────────────────────────────────────
   vgmstream-arm:
-    if: ${{ inputs.build_appimage }}
+    if: ${{ inputs.build_appimage && inputs.build_aarch64 }}
     uses: ./.github/workflows/build-vgmstream-arm.yml
 
   # ────────────────────────────────────────────────────────────────────
@@ -206,9 +206,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x86_64,  runner: ubuntu-26.04 }
-          - { arch: aarch64, runner: ubuntu-26.04-arm }
+        include: ${{ inputs.build_aarch64 && fromJSON('[{"arch":"x86_64","runner":"ubuntu-26.04"},{"arch":"aarch64","runner":"ubuntu-26.04-arm"}]') || fromJSON('[{"arch":"x86_64","runner":"ubuntu-26.04"}]') }}
     runs-on: ${{ matrix.runner }}
     container: ghcr.io/pkgforge-dev/archlinux:latest
     continue-on-error: ${{ matrix.arch == 'aarch64' }} # Continues other builds even when aarch build failes. Remove when aarch64 build works reliable
@@ -298,6 +296,7 @@ jobs:
               bubblewrap \
               freetype2 \
               git \
+              innoextract \
               jq \
               libarchive \
               libx11 \
