@@ -8,6 +8,7 @@ Run from the source tree with::
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -43,6 +44,82 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertIn("get_game_version", kinds)
         # Q1 stays open: no archive-derived matcher is invented here.
         self.assertTrue(any(w.startswith("bespoke:") for w in result["warnings"]))
+
+    def _bloodlines_rules(self):
+        from Utils.games.routing_rules import validate_rule
+        defn = definition_for_game("vampirebloodlines")["definition"]
+        rules = []
+        for row in defn["custom_routing_rules"]:
+            rule_id = row.pop("rule_id", "")
+            rule = validate_rule(row)
+            rule.rule_id = rule_id
+            rules.append(rule)
+        return rules
+
+    def _routed(self, paths, present):
+        from Utils.deployment.custom_rules import compute_routed_destinations
+        claims = compute_routed_destinations(paths, self._bloodlines_rules(),
+                                             exists_present=present)
+        return {k: v[0][1] for k, v in claims.items()}
+
+    def test_bloodlines_caine_layouts_route_with_up_present(self):
+        got = self._routed([
+            "loader/caine.vtm", "caine-licenses/LICENSE.txt",
+            "bin/loader/caine.vtm", "bin/SDL3.dll",
+            "shaders/psh/water.vcs", "materials/skin.vmt", "cfg/autoexec.cfg",
+            "Unofficial_Patch/bin/engine.dll", "Patch_Extras/readme.txt",
+            "Vampire/dlls/plugin.dll", "Docs/manual.txt",
+            "Vampire.exe", "Version.inf", "Bin/engine.dll",
+        ], present=True)
+        # (a) loader/<name>.vtm -> Unofficial_Patch/bin/loader/
+        self.assertEqual(got["loader/caine.vtm"], "Unofficial_Patch/bin/loader/caine.vtm")
+        self.assertEqual(got["caine-licenses/license.txt"],
+                         "Unofficial_Patch/bin/caine-licenses/LICENSE.txt")
+        # (b) bin/** -> Unofficial_Patch/bin/**
+        self.assertEqual(got["bin/loader/caine.vtm"], "Unofficial_Patch/bin/loader/caine.vtm")
+        self.assertEqual(got["bin/sdl3.dll"], "Unofficial_Patch/bin/SDL3.dll")
+        # (c) Source-engine content dirs -> Unofficial_Patch/<dir>/
+        self.assertEqual(got["shaders/psh/water.vcs"], "Unofficial_Patch/shaders/psh/water.vcs")
+        self.assertEqual(got["materials/skin.vmt"], "Unofficial_Patch/materials/skin.vmt")
+        self.assertEqual(got["cfg/autoexec.cfg"], "Unofficial_Patch/cfg/autoexec.cfg")
+        # Root-level archives deploy relative to the game root, not Vampire/.
+        self.assertEqual(got["unofficial_patch/bin/engine.dll"],
+                         "Unofficial_Patch/bin/engine.dll")
+        self.assertEqual(got["patch_extras/readme.txt"], "Patch_Extras/readme.txt")
+        self.assertEqual(got["vampire/dlls/plugin.dll"], "Vampire/dlls/plugin.dll")
+        self.assertEqual(got["docs/manual.txt"], "Docs/manual.txt")
+        self.assertEqual(got["vampire.exe"], "Vampire.exe")
+        self.assertEqual(got["version.inf"], "Version.inf")
+
+    def test_bloodlines_caine_layouts_route_without_up(self):
+        got = self._routed([
+            "loader/caine.vtm", "bin/loader/caine.vtm", "bin/SDL3.dll",
+            "shaders/psh/water.vcs", "materials/skin.vmt", "Bin/engine.dll",
+        ], present=False)
+        # Fallbacks: Bin/loader/, Bin/ (game root), Vampire/<dir>/.
+        self.assertEqual(got["loader/caine.vtm"], "Bin/loader/caine.vtm")
+        self.assertEqual(got["bin/loader/caine.vtm"].lower(), "bin/loader/caine.vtm")
+        self.assertEqual(got["bin/sdl3.dll"].lower(), "bin/sdl3.dll")
+        self.assertEqual(got["bin/engine.dll"].lower(), "bin/engine.dll")
+        self.assertEqual(got["shaders/psh/water.vcs"], "Vampire/shaders/psh/water.vcs")
+        self.assertEqual(got["materials/skin.vmt"], "Vampire/materials/skin.vmt")
+
+    def test_bloodlines_up_presence_probe(self):
+        rules = {r.rule_id: r for r in self._bloodlines_rules()}
+        loader = rules["vtmb-loader"]
+        from Utils.deployment.custom_rules import condition_present
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game = root / "game"
+            (game / "Unofficial_Patch").mkdir(parents=True)
+            self.assertFalse(condition_present(loader, game))  # empty dir: Vortex test() is false
+            (game / "Unofficial_Patch" / "bin").mkdir()
+            self.assertTrue(condition_present(loader, game))
+            self.assertFalse(condition_present(loader, root / "missing", root / "staging"))
+            staging = root / "staging" / "Unofficial Patch"
+            (staging / "unofficial_patch").mkdir(parents=True)
+            (staging / "unofficial_patch" / "x.dll").write_text("x")
+            self.assertTrue(condition_present(loader, root / "missing", root / "staging"))
 
     def test_every_manifest_loads_and_index_matches_files(self):
         index = load_index()

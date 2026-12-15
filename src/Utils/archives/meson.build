@@ -2,6 +2,8 @@ py.install_sources(
   '__init__.py',
   'budget.py',
   'identify.py',
+  'inno.py',
+  '_inno_selftest.py',
   'listing.py',
   'lookup.py',
   'paths.py',

@@ -9,7 +9,7 @@ _CONTRACTS = contracts()
 
 _BOOL = set('allow_source_switch allow_thunderstore_fallback accept_game_version_mismatch accept_known_issues allow_patch_warnings allow_unverified_source active_only all append apply apply_order cached_only check_proton clear_archives collapsed configured_only confirm create_mod deploy download_only enabled force hidden ignored include_adult include_manifest include_overwrite include_root_folder include_saves manual_interactive migrate_staging move open_browser overwrite overwrite_existing prefer_discrete_gpu preserve_conflicts profile_specific_mods refresh replace_existing replace_output root_folder root_folder_enabled save_settings skip skip_existing use_64bit winetricks_style'.split())
 _INTEGER = set('after created_since_days file_id limit mod_id offset protocol_version request_id uploader_id version_index wait_ms'.split())
-_ARRAY = set('archive_ids bain_selected bundle_selected categories checks dependencies entries exclusions expected_members fixes items members mods overwrite_excluded pack_indices paths plugins profiles requirement_ids reset rules skipped_optional_file_ids sources'.split())
+_ARRAY = set('archive_ids bain_selected bundle_selected categories checks dependencies entries exclusions expected_members fixes inno_selected items members mods overwrite_excluded pack_indices paths plugins profiles requirement_ids reset rules skipped_optional_file_ids sources'.split())
 _OBJECT = set('identities archives changes client filters fomod_selections game_roots groups manual_archives options overrides per_mod renames settings setup_options'.split())
 _DYNAMIC = {'expected_value', 'value', 'position'}
 _JOB = {

@@ -66,6 +66,12 @@ def validate_rule(values: dict) -> CustomRule:
     if not isinstance(result["dest"], str):
         raise ValueError("Enter a relative destination.")
     result["dest"] = _relative_path(result["dest"])
+    for key in ("dest_if_exists", "exists_path"):
+        if not isinstance(result[key], str):
+            raise ValueError("Enter a relative destination.")
+        result[key] = _relative_path(result[key])
+    if bool(result["dest_if_exists"]) != bool(result["exists_path"]):
+        raise ValueError("dest_if_exists and exists_path must be set together.")
     for key in _FLAGS:
         if type(result[key]) is not bool:
             raise ValueError("Invalid routing option: " + key)

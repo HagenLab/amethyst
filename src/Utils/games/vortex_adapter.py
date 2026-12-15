@@ -227,6 +227,15 @@ def manifest_to_definition(manifest: dict) -> dict:
     if vortex_mod_types:
         definition["vortex_mod_types"] = vortex_mod_types
 
+    if game_id == "vampirebloodlines" and "vtmb-up-modtype" in vortex_mod_types:
+        definition["custom_routing_rules"] = _vtmb_routing_rules()
+        warnings.append(
+            "vtmb_up_routing: Caine/UP layouts routed via custom_routing_rules "
+            "(conditional on a non-empty Unofficial_Patch in the game folder "
+            "or active staging, reusing the GPL-3 Vortex vtmb-up-modtype "
+            "test() logic)"
+        )
+
     for item in bespoke:
         warnings.append(f"bespoke:{item.get('kind')}")
 
@@ -235,6 +244,49 @@ def manifest_to_definition(manifest: dict) -> dict:
     except (ValueError, TypeError) as exc:
         raise VortexAdapterError("invalid_definition", str(exc)) from exc
     return {"definition": validated, "warnings": warnings, "bespoke": bespoke}
+
+
+# --- Bloodlines (vampirebloodlines) Caine / Unofficial Patch routing --------
+# Derived from the GPL-3 Vortex extension ``game-vtmbloodlines`` (Nexus-Mods/
+# vortex-games, Black Tree Gaming Ltd.): its ``vtmb-up-modtype`` test() is
+# "the Unofficial_Patch folder in the game dir is non-empty" (``isUPModType``)
+# and its getPath() is ``<game>/Unofficial_Patch``. That predicate is reused
+# here as the ``exists_path`` condition (also honoured when the UP mod is
+# only staged, not yet deployed). Attribution: GPL-3.0-only, see LICENSE and
+# the manifest's ``attribution`` block.
+_VTMB_SOURCE_DIRS = (
+    "shaders", "materials", "models", "maps", "sound", "scripts", "python",
+    "particles", "resource", "cfg", "dlg",
+)
+
+
+def _vtmb_routing_rules() -> list[dict]:
+    up = "Unofficial_Patch"
+    return [
+        # Archives already rooted at the game root deploy relative to it,
+        # not nested under Vampire/ (the standard mod_data_path).
+        {"rule_id": "vtmb-root-folders", "dest": "",
+         "folders": [up, "Patch_Extras", "Vampire", "Docs"]},
+        # Caine layout (b): bin/loader/... (+ bin/SDL3.dll) at the archive
+        # root. A root-level Bin/ archive lands here too (Bin/... relative
+        # to the game root when UP is absent).
+        {"rule_id": "vtmb-bin", "dest": "", "folders": ["bin"], "flatten": True,
+         "dest_if_exists": up, "exists_path": up},
+        # Caine layout (a): loader/<name>.vtm (+ companions in loader/).
+        {"rule_id": "vtmb-loader", "dest": "Bin", "folders": ["loader"],
+         "flatten": True, "include_siblings": True,
+         "dest_if_exists": f"{up}/bin", "exists_path": up},
+        {"rule_id": "vtmb-licenses", "dest": "Bin", "folders": ["*-licenses"],
+         "dest_if_exists": f"{up}/bin", "exists_path": up},
+        # Caine layout (c): Source-engine content dirs go to the UP folder
+        # when the Unofficial Patch is present, else the normal Vampire/.
+        {"rule_id": "vtmb-source-dirs", "dest": "Vampire",
+         "folders": list(_VTMB_SOURCE_DIRS),
+         "dest_if_exists": up, "exists_path": up},
+        # Loose game-root files shipped by root-level archives.
+        {"rule_id": "vtmb-root-files", "dest": "", "flatten": True,
+         "filenames": ["Vampire.exe", "Version.inf"]},
+    ]
 
 
 def definition_for_game(game_id: str) -> dict:

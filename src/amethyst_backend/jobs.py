@@ -413,6 +413,15 @@ def _installer_choice_details(prepared, installer: str) -> dict:
             details["independent_mods"] = [name for name, _path in multi]
     if prepared.is_multi_mod():
         details["mods"] = [name for name, _path in prepared.multi_mods]
+    if getattr(prepared, "is_inno", None) is not None and prepared.is_inno():
+        info = prepared.inno_info
+        details["selection_parameter"] = "inno_selected"
+        details["components"] = [
+            {"name": name, "label": name,
+             "default_selected": name == info.default_component(),
+             "file_count": len(info.component_files(name))}
+            for name in info.components]
+        details["default_component"] = info.default_component()
     return details
 
 
@@ -557,9 +566,10 @@ def _inspect_download(game: Any, profile_name: str, archive_id: str,
             else:
                 kind = ("fomod" if prepared.is_fomod() else
                         "bain" if prepared.is_bain() else
+                        "inno" if prepared.is_inno() else
                         "bundle" if prepared.is_bundle() else "plain")
                 required = (prepared.fomod_has_steps() if kind == "fomod" else
-                            kind in {"bain", "bundle"})
+                            kind in {"bain", "bundle", "inno"})
                 installer = {"type": kind, "supported": True,
                              "choices_required": required}
                 if required:
@@ -574,7 +584,10 @@ def _inspect_download(game: Any, profile_name: str, archive_id: str,
                         installer["missing_dependencies"] = missing
             progress(1, 1, "inspect_archive")
             layout = None
-            if installer["type"] == "plain":
+            if installer["type"] in {"plain", "inno"}:
+                if installer["type"] == "inno":
+                    from Utils.archives.inno import apply_selection
+                    apply_selection(prepared.extract_dir, prepared.inno_info, None)
                 from Utils.mods.install import stage_file_list
                 layout = {"choice_required": False}
                 def inspect_layout(required, files, mod):
@@ -784,6 +797,19 @@ def _install_download(job: "_Job", log: Callable, progress: Callable, *,
             bain_selected = job.options.get("bain_selected")
             fomod_selections = job.options.get("fomod_selections")
             bundle_selected = job.options.get("bundle_selected")
+            inno_selected = job.options.get("inno_selected")
+            if inno_selected is not None:
+                if not prepared.is_inno():
+                    raise JobError("installer_selection_mismatch",
+                                   "Inno component choices were supplied for a different installer.",
+                                   {"mod": prepared.mod_name})
+                available = set(prepared.inno_info.components)
+                unknown = [name for name in inno_selected if name not in available]
+                if unknown:
+                    raise JobError("installer_selection_invalid",
+                                   "The Inno component selection is no longer available.",
+                                   {"mod": prepared.mod_name, "unknown": unknown,
+                                    "available": sorted(available)})
             if bain_selected is not None:
                 if not prepared.is_bain():
                     raise JobError("installer_selection_mismatch",
@@ -829,6 +855,9 @@ def _install_download(job: "_Job", log: Callable, progress: Callable, *,
             elif prepared.is_bundle():
                 installer = "bundle"
                 choices = bundle_selected is None
+            elif prepared.is_inno():
+                installer = "inno"
+                choices = inno_selected is None
             elif prepared.is_multi_mod():
                 installer = "multi_mod"
                 choices = not prepared._multi_explicit
@@ -949,6 +978,7 @@ def _install_download(job: "_Job", log: Callable, progress: Callable, *,
                     bain_selections=({"selected": bain_selected}
                                      if bain_selected is not None else None),
                     bundle_selected=bundle_selected,
+                    inno_selected=inno_selected,
                     interactive=False,
                     verify_install=installation_verify,
                     cancel=cancel,
@@ -1022,6 +1052,7 @@ def _install_download(job: "_Job", log: Callable, progress: Callable, *,
                     "type": installer,
                     "policy": ("explicit" if bain_selected is not None
                                or fomod_selections is not None
+                               or inno_selected is not None
                                or bundle_selected is not None else installer_policy),
                     "used_defaults": bool(choices),
                 },

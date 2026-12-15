@@ -773,6 +773,13 @@ class CustomRule:
                  ``mods`` folder rule so loose files under Mods/ route to the
                  game Data dir while ``Mods/Foo.pak`` stays with the normal
                  deploy into the Larian AppData Mods folder.
+    dest_if_exists / exists_path - conditional destination: when the
+                 game-root-relative ``exists_path`` is present (non-empty
+                 directory or file) in the game folder OR under any mod in
+                 the active staging folder, ``dest_if_exists`` replaces
+                 ``dest``.  Mirrors Vortex mod-type ``test()`` predicates
+                 like Bloodlines' ``vtmb-up-modtype`` (Unofficial Patch
+                 folder non-empty).  Both must be set together.
     rule_id    - stable handler identity; keep it when editing or reordering.
 
     Placement behaviour:
@@ -795,6 +802,8 @@ class CustomRule:
     exclude_extensions: list[str] = field(default_factory=list)
     rule_id: str = ""
     flatten_contents: bool = False
+    dest_if_exists: str = ""
+    exists_path: str = ""
 
 
 @dataclass
