@@ -392,6 +392,46 @@ class VortexAdapterSelfTest(unittest.TestCase):
             manifest_to_definition(bad)
         self.assertEqual(ctx.exception.reason, "manifest_failed")
 
+    def test_coverage_runner_validates_all_manifests(self):
+        from Utils.games._vortex_coverage import collect_coverage, format_markdown
+        from Utils.games.custom_definitions import definition_schema
+
+        report = collect_coverage()
+        counts = report["counts"]
+        self.assertEqual(report["total"], 86)
+        self.assertEqual(counts["pass"], 59)
+        self.assertEqual(counts["pass_with_bespoke_handler"], 2)
+        self.assertEqual(counts["passing_total"], 61)
+        self.assertEqual(counts["fail"], 25)
+        self.assertEqual(counts["fail_by_reason"], {
+            "query_mod_path_bespoke": 16,
+            "stub_only_no_executable": 9,
+        })
+
+        by_id = {row["game_id"]: row for row in report["rows"]}
+        self.assertEqual(by_id["vampirebloodlines"]["result"], "pass-with-bespoke-handler")
+        self.assertNotIn("mod_type_test", by_id["vampirebloodlines"]["bespoke_kinds_unhandled"])
+        self.assertEqual(by_id["deusex"]["result"], "pass-with-bespoke-handler")
+        self.assertNotIn("installer", by_id["deusex"]["bespoke_kinds_unhandled"])
+        self.assertEqual(by_id["baldursgate3"]["failure_reason"], "query_mod_path_bespoke")
+        self.assertEqual(by_id["starfield"]["failure_reason"], "stub_only_no_executable")
+
+        try:
+            import jsonschema
+        except ImportError:
+            jsonschema = None
+        if jsonschema is not None:
+            validator = jsonschema.Draft202012Validator(definition_schema())
+            for row in report["rows"]:
+                if row["result"] != "fail":
+                    validator.validate(definition_for_game(row["game_id"])["definition"])
+
+        md = format_markdown(report)
+        self.assertIn("### All manifests (86)", md)
+        self.assertIn("Bespoke Documents / non-game-folder group", md)
+        for row in report["rows"]:
+            self.assertIn(f"`{row['game_id']}`", md)
+
 
 if __name__ == "__main__":
     unittest.main()
