@@ -1456,7 +1456,8 @@ handlers. Read `games.custom.schema.get` for the field schema.
 | `games.custom.schema.get` | `{}` | Return `definition_schema` for complete custom game definitions. |
 | `games.custom.templates.list` | `{}` | Return `templates` matching the editor's built-in presets; fill in a game name and executable before saving. |
 | `games.custom.list` | `{}` | Return selected JSON definitions, source identities and revisions under `games`, including unconfigured games. |
-| `games.custom.get` | `game` | Read `definition`, `source`, `source_key`, and `revision` for an existing custom game. |
+| `games.custom.get` | `game` | Read `definition`, `source`, `source_key`, and `revision` for an existing custom game. Also reports `vortex_manifest` (`available`, `stale`) when a bundled Vortex manifest can refresh the definition. |
+| `games.custom.vortex.definition` | `game` | Derive a fresh definition from the bundled Vortex manifest for an existing handler or a bare manifest game ID, without a source tree. Pair with `games.custom.save.plan`/`save.start` to refresh a stale manifest-derived definition; reports `stale` against any saved definition. |
 | `games.custom.validate` | `definition` | Validate and return a normalized definition without saving it. |
 | `games.custom.code.import` | `code` | Decode an `AMMGAME1:` share code into a validated unsaved definition with a generated ID. |
 | `games.custom.code.export` | `definition` | Return a portable `code`; internal metadata and the game ID are excluded. |

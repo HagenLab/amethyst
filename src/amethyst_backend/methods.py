@@ -600,6 +600,8 @@ REGISTRY = MappingProxyType({
         partial(_custom_game, 'games.custom.list'), family='custom_games'),
     'games.custom.get': Method('game', '', 'Read a custom game definition and source revision.',
         partial(_custom_game, 'games.custom.get'), family='custom_games'),
+    'games.custom.vortex.definition': Method('game', '', 'Derive a fresh definition from the bundled Vortex manifest for a game (existing handler or manifest game ID); pair with games.custom.save.plan/start to refresh a stale saved definition without a source tree.',
+        partial(_custom_game, 'games.custom.vortex.definition'), family='custom_games'),
     'games.custom.validate': Method('definition', '', 'Validate and normalize a complete custom game definition without saving.',
         partial(_custom_game, 'games.custom.validate'), family='custom_games'),
     'games.custom.code.import': Method('code', '', 'Decode a custom game share code into an unsaved definition.',

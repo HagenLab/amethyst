@@ -242,6 +242,29 @@ class VortexAdapterSelfTest(unittest.TestCase):
         # Documents-folder destination stays bespoke, not guessed.
         self.assertEqual(documents["path"]["status"], "bespoke")
 
+    def test_vortex_manifest_status_detects_stale_saved_definition(self):
+        # #10: a definition saved before the Caine/UP routing rules shipped
+        # must report stale against the bundled manifest; the fresh one not.
+        from amethyst_backend.custom_games import vortex_manifest_status
+
+        fresh = definition_for_game("vampirebloodlines")["definition"]
+        status = vortex_manifest_status("vampirebloodlines", fresh)
+        self.assertTrue(status["available"])
+        self.assertFalse(status["stale"])
+
+        old = json.loads(json.dumps(fresh))
+        old["custom_routing_rules"] = [
+            r for r in old.get("custom_routing_rules", [])
+            if r.get("rule_id") == "vtmb-up-modtype"
+        ]
+        old.pop("mod_folder_strip_prefixes", None)
+        status = vortex_manifest_status("vampirebloodlines", old)
+        self.assertTrue(status["available"])
+        self.assertTrue(status["stale"])
+
+        status = vortex_manifest_status("no_such_game_xyz", {})
+        self.assertFalse(status["available"])
+
     def test_failed_manifest_shape_is_rejected(self):
         bad = {"status": "failed", "game": None, "bespoke": []}
         with self.assertRaises(VortexAdapterError) as ctx:
