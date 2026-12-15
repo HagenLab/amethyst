@@ -15,7 +15,27 @@ def _visible(step, flags, context):
 
 
 def _norm_dest(value: str) -> str:
-    return value.replace("\\", "/").strip("/").lower()
+    # Drop empty and "." components so "./vampire/hud.xml", "vampire//hud.xml"
+    # and "vampire/./hud.xml" all match the staging-relative "vampire/hud.xml"
+    # (mirrors the copier's _normalise_relative_install_path component handling).
+    parts = [p for p in str(value).replace("\\", "/").split("/") if p not in ("", ".")]
+    return "/".join(parts).lower()
+
+
+def _effective_dest_path(raw_dest, source, is_folder) -> str:
+    """Mod-root-relative path a FOMOD file/folder instruction actually installs
+    to: a file destination that is empty or ends in a separator installs as
+    <destination>/<source basename> (copier behaviour); a folder destination
+    is used as-is (empty means the mod root)."""
+    raw = str(raw_dest or "")
+    path = _norm_dest(raw)
+    if is_folder:
+        return path
+    if not path or raw.replace("\\", "/").endswith("/"):
+        base = _norm_dest(str(source or "")).rsplit("/", 1)[-1]
+        if base:
+            return f"{path}/{base}" if path else base
+    return path
 
 
 def destination_conflicts(destinations, owners) -> dict:
@@ -30,12 +50,16 @@ def destination_conflicts(destinations, owners) -> dict:
     files: list[str] = []
     count = 0
     for dest in destinations or []:
-        path = _norm_dest(str(dest.get("path") or ""))
-        if not path:
-            continue
+        path = _effective_dest_path(
+            dest.get("path"), dest.get("source"), bool(dest.get("folder")))
         if dest.get("folder"):
-            hits = sorted(p for p in owners if p == path or p.startswith(path + "/"))
+            # An empty folder destination copies into the mod root, so it
+            # overlaps the whole owner tree.
+            hits = sorted(owners) if not path else sorted(
+                p for p in owners if p == path or p.startswith(path + "/"))
         else:
+            if not path:
+                continue
             hits = [path] if path in owners else []
         for hit in hits:
             count += 1
@@ -60,12 +84,17 @@ def staging_file_owners(game, profile_dir, exclude_mod=None) -> dict:
         staging_root = Path(resolve_target_staging(game, profile_dir))
         if not staging_root.is_dir():
             return {}
+        # read_modlist returns [] (no raise) when modlist.txt is absent, which
+        # would read as "no mods enabled"; only a present file defines the
+        # enabled set (a readable empty file legitimately enables none).
         enabled = None
-        try:
-            enabled = {e.name.casefold() for e in read_modlist(Path(profile_dir) / "modlist.txt")
-                       if e.enabled and not e.is_separator}
-        except Exception:
-            enabled = None
+        modlist_path = Path(profile_dir) / "modlist.txt"
+        if modlist_path.is_file():
+            try:
+                enabled = {e.name.casefold() for e in read_modlist(modlist_path)
+                           if e.enabled and not e.is_separator}
+            except Exception:
+                enabled = None
         exclude = str(exclude_mod or "").casefold()
         owners: dict[str, set[str]] = {}
         for folder in staging_root.iterdir():
@@ -81,6 +110,28 @@ def staging_file_owners(game, profile_dir, exclude_mod=None) -> dict:
         return owners
     except Exception:
         return {}
+
+
+def _default_conflicts_from_resolve(config, defaults, context, owners) -> bool:
+    """True when the file list installed under the default selections overlaps
+    an enabled mod. Uses resolve_files so required files, conditional installs
+    and alwaysInstall/installIfUsable files count too, not just files of
+    selected plugins; resolve_files itself skips steps hidden under the
+    defaults' flag replay, preserving the hidden-step exclusion. Any failure
+    degrades to False (the caller keeps its selection-based result)."""
+    if not owners:
+        return False
+    try:
+        from Utils.fomod.installer import resolve_files
+
+        files = resolve_files(config, defaults, *context)
+    except Exception:
+        return False
+    for src, dst, is_folder in files:
+        dest = {"path": dst, "folder": bool(is_folder), "source": src}
+        if destination_conflicts([dest], owners)["file_count"]:
+            return True
+    return False
 
 
 def describe_choices(prepared):
@@ -115,8 +166,10 @@ def describe_choices(prepared):
             options = []
             for plugin in group.plugins:
                 destinations = [{
-                    "path": _norm_dest(fi.destination_path),
+                    "path": _effective_dest_path(
+                        fi.destination_path, fi.source_path, fi.is_folder),
                     "folder": bool(fi.is_folder),
+                    "source": _norm_dest(fi.source_path),
                 } for fi in plugin.files]
                 conflicts = destination_conflicts(destinations, owners)
                 # Only visible steps can be prompted about; a hidden step's
@@ -148,6 +201,9 @@ def describe_choices(prepared):
         })
         if visible:
             flags = update_flags(step, defaults[str(index)], flags)
+    if not default_conflicts:
+        default_conflicts = _default_conflicts_from_resolve(
+            config, defaults, context, owners)
     result = {"defaults": defaults, "steps": steps,
               "default_conflicts": default_conflicts}
     saved = getattr(prepared, "saved_fomod_selections", None)
