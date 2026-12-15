@@ -81,6 +81,9 @@ if "--list" in args:
         print(r' - "app\Unofficial_Patch\bin\config.ini#basic" (110 B)')
         print(r' - "app\Unofficial_Patch\bin\config.ini#plus" (120 B)')
         print(r' - "app\2 Extras.txt" (42 B)')
+        # Destinations sharing one data location share a line; a literal
+        # shipped `variants.dat#notes` beside genuine variants.dat collisions.
+        print(r' - "app\0-readme.txt" [en], "app\Unofficial_Patch\bin\variants.dat#notes" (12 B)')
         print("Done.")
     sys.exit(0)
 
@@ -92,6 +95,8 @@ files = {
     "Unofficial_Patch/shaders/psh/water.vcs": "water",
     "Vampire.exe": "exe",
     "Version.inf": "inf",
+    "0-readme.txt": "shared",
+    "Unofficial_Patch/bin/variants.dat#notes": "shared",
 }
 for rel, content in files.items():
     dest = out / "app" / rel
@@ -159,6 +164,13 @@ class InnoSelfTest(unittest.TestCase):
         self.assertIn("Vampire.exe", paths)
         # Leading digit is part of the filename, not a size.
         self.assertIn("2 Extras.txt", paths)
+        # Both destinations on a shared-data listing line are parsed, and
+        # neither is marked overwritten.
+        self.assertIn("0-readme.txt", paths)
+        self.assertIn("Unofficial_Patch/bin/variants.dat#notes", paths)
+        self.assertFalse(any(e.overwritten for e in entries
+                             if e.path in {"0-readme.txt",
+                                           "Unofficial_Patch/bin/variants.dat#notes"}))
         self.assertTrue(all(e.size is None for e in entries))
         self.assertFalse(any(p.startswith("app/") for p in paths))
         colliding = inno.colliding_paths(entries)
@@ -240,12 +252,12 @@ class InnoSelfTest(unittest.TestCase):
         inno.extract_inno(self.exe, self.dest)
         bindir = self.dest / "Unofficial_Patch/bin"
         (bindir / "icon@2x.png").write_text("2x")
-        (bindir / "variants.dat#notes").write_text("shipped-notes")
         entries = inno.list_entries(self.exe)
         colliding = inno.colliding_paths(entries)
-        shipped = ({e.path for e in entries} - colliding) | {
-            "Unofficial_Patch/bin/variants.dat#notes"
-        }
+        # `variants.dat#notes` is the second destination on a shared listing
+        # line; the parser must record it as shipped.
+        shipped = {e.path for e in entries} - colliding
+        self.assertIn("Unofficial_Patch/bin/variants.dat#notes", shipped)
         info = inno.detect_variants(self.dest, colliding, shipped=shipped)
         self.assertNotIn("Unofficial_Patch/bin/icon", {g.plain_path for g in info.groups})
         self.assertNotIn("Unofficial_Patch/bin/config.ini", {g.plain_path for g in info.groups})
@@ -258,7 +270,7 @@ class InnoSelfTest(unittest.TestCase):
         self.assertEqual((bindir / "config.ini").read_text(), "cfg-plain")
         self.assertEqual((bindir / "config.ini#basic").read_text(), "cfg-basic")
         self.assertEqual((bindir / "config.ini#plus").read_text(), "cfg-plus")
-        self.assertEqual((bindir / "variants.dat#notes").read_text(), "shipped-notes")
+        self.assertEqual((bindir / "variants.dat#notes").read_text(), "shared")
 
     def test_apply_selection_default_and_explicit(self):
         entries = inno.list_entries(self.exe)

@@ -97,7 +97,10 @@ def strip_app_prefix(entry: str) -> str:
     return entry
 
 
-_LIST_ENTRY_RE = re.compile(r'^\s*-\s+"([^"]+)"(.*)$')
+_LIST_ENTRY_RE = re.compile(r'^\s*-\s+"')
+# innoextract 1.9 prints every destination sharing one data location on a
+# single line (` - "a" [en], "b" (12 B)`); Windows paths cannot contain `"`.
+_LIST_PATH_RE = re.compile(r'"([^"]+)"')
 _OVERWRITTEN_RE = re.compile(r"(?:^|\s)-\s+overwritten(?:\s|$)")
 
 
@@ -125,16 +128,20 @@ def _run_list(path: Path, tool: str, cancel=None) -> list[InnoEntry]:
         raise InnoSetupError(f"innoextract could not list {path.name}: {detail}")
     entries: list[InnoEntry] = []
     for line in result.stdout.splitlines():
-        match = _LIST_ENTRY_RE.match(line)
-        if not match:
+        if not _LIST_ENTRY_RE.match(line):
             continue
-        raw_path, tail = match.group(1), match.group(2)
-        if raw_path.endswith(("/", "\\")):
-            continue
-        cleaned = strip_app_prefix(raw_path)
-        if not cleaned:
-            continue
-        entries.append(InnoEntry(cleaned, overwritten=bool(_OVERWRITTEN_RE.search(tail))))
+        raw_paths = _LIST_PATH_RE.findall(line)
+        # `- overwritten` is only printed on single-destination collision
+        # lines, after the closing quote.
+        tail = line[line.rfind('"') + 1:]
+        overwritten = bool(_OVERWRITTEN_RE.search(tail))
+        for raw_path in raw_paths:
+            if raw_path.endswith(("/", "\\")):
+                continue
+            cleaned = strip_app_prefix(raw_path)
+            if not cleaned:
+                continue
+            entries.append(InnoEntry(cleaned, overwritten=overwritten))
     return entries
 
 
