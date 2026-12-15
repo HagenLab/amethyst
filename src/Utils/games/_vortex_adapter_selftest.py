@@ -69,7 +69,8 @@ class VortexAdapterSelfTest(unittest.TestCase):
             "shaders/psh/water.vcs", "materials/skin.vmt", "cfg/autoexec.cfg",
             "Unofficial_Patch/bin/engine.dll", "Patch_Extras/readme.txt",
             "Vampire/dlls/plugin.dll", "Docs/manual.txt",
-            "Vampire.exe", "Version.inf", "Bin/engine.dll",
+            "Vampire.exe", "Vampire.exe.12", "Vampire-loader.txt",
+            "Version.inf", "Bin/engine.dll", "README",
         ], present=True)
         # (a) loader/<name>.vtm -> Unofficial_Patch/bin/loader/
         self.assertEqual(got["loader/caine.vtm"], "Unofficial_Patch/bin/loader/caine.vtm")
@@ -89,7 +90,13 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(got["vampire/dlls/plugin.dll"], "Vampire/dlls/plugin.dll")
         self.assertEqual(got["docs/manual.txt"], "Docs/manual.txt")
         self.assertEqual(got["vampire.exe"], "Vampire.exe")
+        self.assertEqual(got["vampire.exe.12"], "Vampire.exe.12")
+        self.assertEqual(got["vampire-loader.txt"], "Vampire-loader.txt")
         self.assertEqual(got["version.inf"], "Version.inf")
+        # No include_siblings drag on vtmb-loader: a loose README is not
+        # pulled into Unofficial_Patch/bin/ (where Caine mods' READMEs
+        # would collide); it falls through to the standard Vampire/ deploy.
+        self.assertNotIn("readme", got)
 
     def test_bloodlines_caine_layouts_route_without_up(self):
         got = self._routed([

@@ -129,7 +129,54 @@ def list_entries(path, cancel=None) -> list[InnoEntry]:
     return rows
 
 
-_SUFFIX_RE = re.compile(r"^(?P<plain>.+?)(?:#(?P<component>[A-Za-z0-9_.-]+)|\$(?P<index>\d+))$")
+_SUFFIX_TAIL_RE = re.compile(r"(?:#([^#@$]+)|@([^#@$]+)|\$(\d+))$")
+
+
+def _parse_variant_segment(segment: str):
+    """Split one path segment into (plain, component-or-None).
+
+    Handles innoextract rename-all suffix chains appended to a filename:
+    ``#<component>``, ``@<lang|arch>`` and ``$<index>`` in any combination
+    (e.g. ``foo.dat#plus$0``, ``foo.dat#basic@en``). The component label is
+    the ``#`` token when present, else the ``@`` token, else ``$<index>``."""
+    plain = segment
+    component = None
+    index = None
+    saw_suffix = False
+    while plain:
+        match = _SUFFIX_TAIL_RE.search(plain)
+        if not match:
+            break
+        saw_suffix = True
+        if match.group(1) is not None and component is None:
+            component = match.group(1)
+        elif match.group(2) is not None and component is None:
+            component = match.group(2)
+        elif match.group(3) is not None and index is None:
+            index = match.group(3)
+        plain = plain[:match.start()]
+    if not saw_suffix:
+        return segment, None
+    if component is None:
+        component = f"${index}" if index is not None else "variant"
+    return plain, component
+
+
+def _parse_variant_rel(rel: str):
+    """(plain_rel, component-or-None) for a ``/``-separated relative path.
+
+    Every segment is parsed, so a ``#<component>`` suffix on a directory
+    segment (component ids containing ``/``) is handled too."""
+    plain_parts = []
+    component = None
+    for segment in rel.split("/"):
+        plain, seg_component = _parse_variant_segment(segment)
+        plain_parts.append(plain)
+        if component is None and seg_component is not None and "#" in segment:
+            component = seg_component
+        elif component is None and seg_component is not None:
+            component = seg_component
+    return "/".join(plain_parts), component
 
 
 @dataclass
@@ -171,24 +218,31 @@ class InnoInfo:
 
 
 def detect_variants(extract_dir: Path) -> InnoInfo:
-    """Group rename-all suffixed files in *extract_dir* by their plain path."""
+    """Group rename-all variant files in *extract_dir* by their plain path.
+
+    Per innoextract's rename rules, ``#<component>`` is appended only to
+    files specific to a single component: with an unfiltered base entry and
+    a ``Components: plus`` override, extraction yields the base file
+    **unsuffixed** (``foo.dat``) plus ``foo.dat#plus``. That unsuffixed file
+    participates in the group as component ``"basic"`` (or ``"base"`` when a
+    ``#basic`` variant already exists)."""
     extract_dir = Path(extract_dir)
     by_plain: dict[str, dict[str, str]] = {}
+    unsuffixed: set[str] = set()
     for path in sorted(p for p in extract_dir.rglob("*") if p.is_file()):
         rel = path.relative_to(extract_dir).as_posix()
-        match = _SUFFIX_RE.match(path.name)
-        if not match:
+        plain_rel, component = _parse_variant_rel(rel)
+        if component is None:
+            unsuffixed.add(rel)
             continue
-        plain_name = match.group("plain")
-        component = match.group("component") or ("$" + match.group("index"))
-        plain_rel = rel[: len(rel) - len(path.name)] + plain_name
         by_plain.setdefault(plain_rel, {})[component] = rel
-    # A group is a real collision only when >1 variant of the plain path exists.
-    groups = [
-        InnoVariantGroup(plain, variants)
-        for plain, variants in sorted(by_plain.items())
-        if len(variants) > 1
-    ]
+    groups: list[InnoVariantGroup] = []
+    for plain, variants in sorted(by_plain.items()):
+        if plain in unsuffixed:
+            label = "base" if "basic" in variants else "basic"
+            variants = {label: plain, **variants}
+        if len(variants) > 1:
+            groups.append(InnoVariantGroup(plain, variants))
     return InnoInfo(groups)
 
 
@@ -216,11 +270,14 @@ def apply_selection(extract_dir: Path, info: InnoInfo, selected=None) -> str:
         chosen_rel = group.variants[chosen_name]
         plain = extract_dir / group.plain_path
         plain.parent.mkdir(parents=True, exist_ok=True)
-        if plain.exists():
-            plain.unlink()
-        shutil.move(str(extract_dir / chosen_rel), str(plain))
+        if chosen_rel != group.plain_path:
+            if plain.exists():
+                plain.unlink()
+            shutil.move(str(extract_dir / chosen_rel), str(plain))
         for name, rel in group.variants.items():
-            if name != chosen_name:
+            # Never unlink the plain destination itself: when the chosen
+            # variant was moved there, the "basic" entry's rel IS plain_path.
+            if name != chosen_name and rel != group.plain_path:
                 (extract_dir / rel).unlink(missing_ok=True)
         applied = chosen_name
         # Honour a multi-component selection set: a later group may belong to a

@@ -59,13 +59,18 @@ for rel, content in files.items():
     dest = out / "app" / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(content)
-# Colliding component variants of one destination.
-coll = out / "app" / "Unofficial_Patch" / "bin" / "variants.dat"
+# Colliding component variants of one destination. Like real UP 12.0.15
+# under --collisions=rename-all: the unfiltered base entry extracts
+# UNSUFFIXED, the Components:plus override gets "#plus" (already unique, no
+# "$0" added to the base file).
+bindir = out / "app" / "Unofficial_Patch" / "bin"
 if rename_all:
-    (out / "app" / "Unofficial_Patch" / "bin" / "variants.dat#basic").write_text("basic")
-    (out / "app" / "Unofficial_Patch" / "bin" / "variants.dat#plus").write_text("plus")
+    (bindir / "variants.dat").write_text("basic")
+    (bindir / "variants.dat#plus").write_text("plus")
+    (bindir / "combined.dat").write_text("basic")
+    (bindir / "combined.dat#plus$0").write_text("plus")
 else:
-    coll.write_text("basic")
+    (bindir / "variants.dat").write_text("basic")
 sys.exit(0)
 '''
 
@@ -125,7 +130,14 @@ class InnoSelfTest(unittest.TestCase):
         self.assertTrue(info.has_variants)
         self.assertEqual(info.components, ["basic", "plus"])
         self.assertEqual(info.default_component(), "basic")
-        self.assertEqual(info.groups[0].plain_path, "Unofficial_Patch/bin/variants.dat")
+        plains = {g.plain_path: g.variants for g in info.groups}
+        # Unsuffixed base file participates as "basic" beside "#plus".
+        self.assertEqual(plains["Unofficial_Patch/bin/variants.dat"],
+                         {"basic": "Unofficial_Patch/bin/variants.dat",
+                          "plus": "Unofficial_Patch/bin/variants.dat#plus"})
+        # Combined suffix "#plus$0" still parses as component "plus".
+        self.assertEqual(plains["Unofficial_Patch/bin/combined.dat"]["plus"],
+                         "Unofficial_Patch/bin/combined.dat#plus$0")
 
     def test_apply_selection_default_and_explicit(self):
         inno.extract_inno(self.exe, self.dest)
@@ -135,6 +147,8 @@ class InnoSelfTest(unittest.TestCase):
         self.assertEqual(applied, "basic")
         self.assertEqual(plain.read_text(), "basic")
         self.assertFalse((self.dest / "Unofficial_Patch/bin/variants.dat#plus").exists())
+        self.assertFalse((self.dest / "Unofficial_Patch/bin/combined.dat#plus$0").exists())
+        self.assertEqual((self.dest / "Unofficial_Patch/bin/combined.dat").read_text(), "basic")
 
         # Re-extract and choose plus explicitly.
         inno.extract_inno(self.exe, self.dest)

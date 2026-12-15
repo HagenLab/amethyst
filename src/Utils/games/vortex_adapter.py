@@ -274,7 +274,7 @@ def _vtmb_routing_rules() -> list[dict]:
          "dest_if_exists": up, "exists_path": up},
         # Caine layout (a): loader/<name>.vtm (+ companions in loader/).
         {"rule_id": "vtmb-loader", "dest": "Bin", "folders": ["loader"],
-         "flatten": True, "include_siblings": True,
+         "flatten": True,
          "dest_if_exists": f"{up}/bin", "exists_path": up},
         {"rule_id": "vtmb-licenses", "dest": "Bin", "folders": ["*-licenses"],
          "dest_if_exists": f"{up}/bin", "exists_path": up},
@@ -285,7 +285,8 @@ def _vtmb_routing_rules() -> list[dict]:
          "dest_if_exists": up, "exists_path": up},
         # Loose game-root files shipped by root-level archives.
         {"rule_id": "vtmb-root-files", "dest": "", "flatten": True,
-         "filenames": ["Vampire.exe", "Version.inf"]},
+         "filenames": ["Vampire.exe", "Vampire.exe.12", "Vampire-loader.txt",
+                       "Version.inf"]},
     ]
 
 

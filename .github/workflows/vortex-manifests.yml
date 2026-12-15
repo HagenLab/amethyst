@@ -66,5 +66,5 @@ jobs:
       - name: Runtime adapter selftest (schema + Bloodlines worked example et al.)
         run: PYTHONPATH=src python3 -m Utils.games._vortex_adapter_selftest -v
 
-      - name: Inno Setup selftest (stub innoextract: list/extract/variants)
+      - name: "Inno Setup selftest (stub innoextract: list/extract/variants)"
         run: PYTHONPATH=src python3 -m Utils.archives._inno_selftest -v
