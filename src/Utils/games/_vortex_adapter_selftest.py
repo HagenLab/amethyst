@@ -63,6 +63,8 @@ class VortexAdapterSelfTest(unittest.TestCase):
         return {k: v[0][1] for k, v in claims.items()}
 
     def test_bloodlines_caine_layouts_route_with_up_present(self):
+        defn_strip = definition_for_game("vampirebloodlines")["definition"][
+            "mod_folder_strip_prefixes"]
         got = self._routed([
             "loader/caine.vtm", "caine-licenses/LICENSE.txt",
             "bin/loader/caine.vtm", "bin/SDL3.dll",
@@ -87,7 +89,12 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(got["unofficial_patch/bin/engine.dll"],
                          "Unofficial_Patch/bin/engine.dll")
         self.assertEqual(got["patch_extras/readme.txt"], "Patch_Extras/readme.txt")
-        self.assertEqual(got["vampire/dlls/plugin.dll"], "Vampire/dlls/plugin.dll")
+        # Vampire/-rooted files are NOT custom-routed (they would be swept
+        # into Vampire_Core by move_to_core); the definition strips the top
+        # Vampire/ segment at install so standard deploy lands them at
+        # Vampire/dlls/plugin.dll with a clean Restore.
+        self.assertNotIn("vampire/dlls/plugin.dll", got)
+        self.assertEqual(defn_strip, ["Vampire"])
         self.assertEqual(got["docs/manual.txt"], "Docs/manual.txt")
         self.assertEqual(got["vampire.exe"], "Vampire.exe")
         self.assertEqual(got["vampire.exe.12"], "Vampire.exe.12")
@@ -108,8 +115,13 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(got["bin/loader/caine.vtm"].lower(), "bin/loader/caine.vtm")
         self.assertEqual(got["bin/sdl3.dll"].lower(), "bin/sdl3.dll")
         self.assertEqual(got["bin/engine.dll"].lower(), "bin/engine.dll")
-        self.assertEqual(got["shaders/psh/water.vcs"], "Vampire/shaders/psh/water.vcs")
-        self.assertEqual(got["materials/skin.vmt"], "Vampire/materials/skin.vmt")
+        # exists_only: without UP the source-dirs rule claims nothing, so
+        # these fall through to the standard Vampire/ deploy (the correct
+        # Core/Restore lifecycle) rather than being custom-routed there.
+        self.assertNotIn("shaders/psh/water.vcs", got)
+        self.assertNotIn("materials/skin.vmt", got)
+        source_rule = {r.rule_id: r for r in self._bloodlines_rules()}["vtmb-source-dirs"]
+        self.assertTrue(source_rule.exists_only)
 
     def test_bloodlines_up_presence_probe(self):
         rules = {r.rule_id: r for r in self._bloodlines_rules()}

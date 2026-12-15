@@ -44,6 +44,11 @@ if "--list" in args:
     print(r"app\Unofficial_Patch\shaders\psh\water.vcs")
     print(r"app\Vampire.exe")
     print(r"app\Version.inf")
+    print(r"app\Unofficial_Patch\bin\variants.dat")
+    print(r"app\Unofficial_Patch\bin\variants.dat")
+    print(r"app\Unofficial_Patch\bin\combined.dat")
+    print(r"app\Unofficial_Patch\bin\combined.dat")
+    print(r"app\2 Extras.txt")
     sys.exit(0)
 
 # extract: honour -d DIR and --collisions=rename-all like the real tool.
@@ -59,13 +64,13 @@ for rel, content in files.items():
     dest = out / "app" / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(content)
-# Colliding component variants of one destination. Like real UP 12.0.15
-# under --collisions=rename-all: the unfiltered base entry extracts
-# UNSUFFIXED, the Components:plus override gets "#plus" (already unique, no
-# "$0" added to the base file).
+# Colliding component variants of one destination, as innoextract writes
+# them under --collisions=rename-all: the unfiltered base entry gets "$0"
+# and the Components:plus override gets "#plus". combined.dat covers the
+# unsuffixed-base shape with a combined "#plus$0" suffix on the override.
 bindir = out / "app" / "Unofficial_Patch" / "bin"
 if rename_all:
-    (bindir / "variants.dat").write_text("basic")
+    (bindir / "variants.dat$0").write_text("basic")
     (bindir / "variants.dat#plus").write_text("plus")
     (bindir / "combined.dat").write_text("basic")
     (bindir / "combined.dat#plus$0").write_text("plus")
@@ -114,7 +119,13 @@ class InnoSelfTest(unittest.TestCase):
         paths = [e.path for e in entries]
         self.assertIn("Unofficial_Patch/bin/engine.dll", paths)
         self.assertIn("Vampire.exe", paths)
+        # --silent --list prints names only: a leading digit is filename, not a size.
+        self.assertIn("2 Extras.txt", paths)
+        self.assertTrue(all(e.size is None for e in entries))
         self.assertFalse(any(p.startswith("app/") for p in paths))
+        colliding = inno.colliding_paths(entries)
+        self.assertEqual(colliding, {
+            "Unofficial_Patch/bin/variants.dat", "Unofficial_Patch/bin/combined.dat"})
 
     def test_non_pe_exe_is_not_inno(self):
         plain = Path(self.tmp.name) / "plain.exe"
@@ -126,22 +137,41 @@ class InnoSelfTest(unittest.TestCase):
         self.assertFalse((self.dest / "app").exists())
         self.assertTrue((self.dest / "Unofficial_Patch/bin/engine.dll").is_file())
         self.assertTrue((self.dest / "Vampire.exe").is_file())
-        info = inno.detect_variants(self.dest)
+        colliding = inno.colliding_paths(inno.list_entries(self.exe))
+        info = inno.detect_variants(self.dest, colliding)
         self.assertTrue(info.has_variants)
         self.assertEqual(info.components, ["basic", "plus"])
         self.assertEqual(info.default_component(), "basic")
         plains = {g.plain_path: g.variants for g in info.groups}
-        # Unsuffixed base file participates as "basic" beside "#plus".
+        # "$0"-only base member is labeled "basic" beside "#plus".
         self.assertEqual(plains["Unofficial_Patch/bin/variants.dat"],
-                         {"basic": "Unofficial_Patch/bin/variants.dat",
+                         {"basic": "Unofficial_Patch/bin/variants.dat$0",
                           "plus": "Unofficial_Patch/bin/variants.dat#plus"})
-        # Combined suffix "#plus$0" still parses as component "plus".
+        # Unsuffixed base also counts as "basic"; combined suffix "#plus$0"
+        # still parses as component "plus".
+        self.assertEqual(plains["Unofficial_Patch/bin/combined.dat"]["basic"],
+                         "Unofficial_Patch/bin/combined.dat")
         self.assertEqual(plains["Unofficial_Patch/bin/combined.dat"]["plus"],
                          "Unofficial_Patch/bin/combined.dat#plus$0")
 
-    def test_apply_selection_default_and_explicit(self):
+    def test_shipped_at_suffix_names_are_not_variants(self):
+        # Assets like icon@1x.png are not innoextract collisions (--list has
+        # no duplicate destination for them) and must survive untouched.
         inno.extract_inno(self.exe, self.dest)
-        info = inno.detect_variants(self.dest)
+        bindir = self.dest / "Unofficial_Patch/bin"
+        (bindir / "icon@1x.png").write_text("1x")
+        (bindir / "icon@2x.png").write_text("2x")
+        colliding = inno.colliding_paths(inno.list_entries(self.exe))
+        info = inno.detect_variants(self.dest, colliding)
+        self.assertNotIn("Unofficial_Patch/bin/icon", {g.plain_path for g in info.groups})
+        inno.apply_selection(self.dest, info, None)
+        self.assertEqual((bindir / "icon@1x.png").read_text(), "1x")
+        self.assertEqual((bindir / "icon@2x.png").read_text(), "2x")
+
+    def test_apply_selection_default_and_explicit(self):
+        colliding = inno.colliding_paths(inno.list_entries(self.exe))
+        inno.extract_inno(self.exe, self.dest)
+        info = inno.detect_variants(self.dest, colliding)
         plain = self.dest / "Unofficial_Patch/bin/variants.dat"
         applied = inno.apply_selection(self.dest, info, None)
         self.assertEqual(applied, "basic")
@@ -152,7 +182,7 @@ class InnoSelfTest(unittest.TestCase):
 
         # Re-extract and choose plus explicitly.
         inno.extract_inno(self.exe, self.dest)
-        info = inno.detect_variants(self.dest)
+        info = inno.detect_variants(self.dest, colliding)
         applied = inno.apply_selection(self.dest, info, ["plus"])
         self.assertEqual(applied, "plus")
         self.assertEqual(plain.read_text(), "plus")

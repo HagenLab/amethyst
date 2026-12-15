@@ -1276,10 +1276,19 @@ def _extract_archive(archive_path: str, dest_dir: str, log_fn: LogFn,
                 _is_pe_exe = _source.read(2) == b"MZ"
         except OSError:
             _is_pe_exe = False
+    _inno_missing = None
     if _is_pe_exe:
-        from Utils.archives.inno import extract_inno, find_innoextract, is_inno_setup
-        find_innoextract()  # clear error when the tool is missing
-        if is_inno_setup(archive_path):
+        from Utils.archives.inno import InnoSetupError, extract_inno, is_inno_setup
+        try:
+            _is_inno = is_inno_setup(archive_path)
+        except InnoSetupError as exc:
+            # innoextract missing: this .exe may not even be Inno — fall
+            # through to the existing extractors (self-extracting ZIP/7z),
+            # and only surface the missing-tool message if they all fail.
+            _is_inno, _inno_missing = False, exc
+            log_fn(f"Inno detection skipped ({exc}); trying other extractors.")
+            _note(exc)
+        if _is_inno:
             if not extract_inno(archive_path, destination, cancel=cancel, log_fn=log_fn):
                 log_fn("Extraction cancelled (innoextract).")
                 return False
@@ -1423,6 +1432,8 @@ def _extract_archive(archive_path: str, dest_dir: str, log_fn: LogFn,
         if not _retry(exc):
             return False
     if _cancelled() or not is_zip:
+        if _inno_missing is not None and not _cancelled():
+            raise _inno_missing
         return False
     try:
         if _low_prio:
@@ -1441,6 +1452,8 @@ def _extract_archive(archive_path: str, dest_dir: str, log_fn: LogFn,
     except Exception as exc:
         _note(exc)
         log_fn(f"zipfile failed ({exc}).")
+    if _inno_missing is not None:
+        raise _inno_missing
     return False
 
 
@@ -1823,9 +1836,13 @@ def prepare_archive(archive_path: str, game, profile_dir: Path, *,
     prepared.force_replace = bool(preferred_name)
     prepared.plugin_source = plugin_source
     if archive.suffix.lower() == ".exe":
-        from Utils.archives.inno import detect_variants, is_inno_setup
+        from Utils.archives.inno import colliding_paths, detect_variants, is_inno_setup, list_entries
         if is_inno_setup(archive):
-            prepared.inno_info = detect_variants(extract_dir)
+            try:
+                colliding = colliding_paths(list_entries(archive))
+            except Exception:
+                colliding = None
+            prepared.inno_info = detect_variants(extract_dir, colliding)
             if prepared.inno_info.has_variants:
                 log_fn("Inno Setup installer has colliding component variants: "
                        + ", ".join(prepared.inno_info.components) + ".")

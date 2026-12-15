@@ -279,6 +279,25 @@ def condition_present(rule: "CustomRule", game_root: Path | None,
     return False
 
 
+def _present_for(rule: "CustomRule", present=None) -> bool:
+    if present is None:
+        return False
+    if callable(present):
+        return bool(present(rule))
+    if isinstance(present, dict):
+        return bool(present.get(getattr(rule, "exists_path", ""), False))
+    return bool(present)
+
+
+def rule_active(rule: "CustomRule", present=None) -> bool:
+    """Whether a rule claims files at all: ``exists_only`` rules are inactive
+    while their condition path is absent (files fall through to standard
+    deploy instead of being custom-routed)."""
+    if getattr(rule, "exists_only", False):
+        return _present_for(rule, present)
+    return True
+
+
 def effective_dest(rule: "CustomRule", present=None) -> str:
     """The dest a rule deploys to, honouring ``dest_if_exists``.
 
@@ -286,19 +305,11 @@ def effective_dest(rule: "CustomRule", present=None) -> str:
     taking the rule, or None (fall back to ``dest``)."""
     if not getattr(rule, "dest_if_exists", ""):
         return rule.dest
-    if present is None:
-        hit = False
-    elif callable(present):
-        hit = bool(present(rule))
-    elif isinstance(present, dict):
-        hit = bool(present.get(rule.exists_path, False))
-    else:
-        hit = bool(present)
-    return rule.dest_if_exists if hit else rule.dest
+    return rule.dest_if_exists if _present_for(rule, present) else rule.dest
 
 
 def compute_prefix_handled(
-    entries: list[tuple[str, str]], rules: list["CustomRule"],
+    entries: list[tuple[str, str]], rules: list["CustomRule"], exists_present=None,
 ) -> tuple[set[str], list[tuple[str, str, "CustomRule", int, str]]]:
     """Return ``(prefix_handled, prefix_primaries)`` - only the entries
     claimed by ``to_prefix`` rules.
@@ -321,6 +332,8 @@ def compute_prefix_handled(
         by_parent.setdefault(rel_lower.rpartition("/")[0], []).append(
             (rel_str, mod_name, rel_lower))
     for rule, folders, exts, filenames in norm_rules:
+        if not rule_active(rule, exists_present):
+            continue
         new_primary_keys: list[tuple[str, str, int, str]] = []
         for rel_str, mod_name, rel_lower in indexed:
             if rel_lower in all_handled:
@@ -386,7 +399,7 @@ def compute_prefix_handled(
 
 
 def compute_rule_claims(
-    entries: list[tuple[str, str]], rules: list["CustomRule"],
+    entries: list[tuple[str, str]], rules: list["CustomRule"], exists_present=None,
 ) -> tuple[set[str], set[str]]:
     """Return paths claimed by non-prefix and prefix rules respectively.
 
@@ -414,6 +427,8 @@ def compute_rule_claims(
 
     claims: dict[str, bool] = {}  # rel_lower -> to_prefix
     for rule, folders, exts, filenames in norm_rules:
+        if not rule_active(rule, exists_present):
+            continue
         new_primaries: list[tuple[str, str, int, str]] = []
         for rel_str, mod_name, rel_lower in indexed:
             if rel_lower in claims:
@@ -560,6 +575,8 @@ def compute_routed_dest(
     """
     rel_lower = rel_key.replace("\\", "/").lower()
     for rule, folders, exts, filenames in norm_rules:
+        if not rule_active(rule, exists_present):
+            continue
         if rule.to_prefix:
             # Prefix-routed files land in the Proton prefix, a distinct
             # namespace from game-root files - never a cross conflict here.
@@ -633,6 +650,8 @@ def compute_routed_destinations(
         return result
 
     for rule, folders, extensions, filenames in normalise_rules(rules):
+        if not rule_active(rule, exists_present):
+            continue
         new_primaries: list[tuple[str, int, str]] = []
         for relative, lower in indexed:
             if lower in claims:
@@ -856,6 +875,9 @@ def deploy_custom_rules(
     if skipped:
         _log(f"  Skipping {len(skipped)} prefix-routed rule(s): no Proton prefix configured.")
     rules = [r for r in rules if not (r.to_prefix and prefix_root is None)]
+    # exists_only rules whose condition path is absent claim nothing: their
+    # files fall through to the standard deploy lifecycle.
+    rules = [r for r in rules if rule_active(r, _condition(r) if getattr(r, "exists_only", False) else None)]
     if not rules and projected_data_prefix is None and resolved_entries is None:
         return set()
     overwrite_dir = staging_root.parent / "overwrite"
@@ -1832,6 +1854,7 @@ __all__ = [
     "compute_routed_dest",
     "condition_present",
     "effective_dest",
+    "rule_active",
     "compute_routed_destinations",
     "compute_rule_claims",
     "restore_custom_rules",

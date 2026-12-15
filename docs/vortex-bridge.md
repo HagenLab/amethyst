@@ -89,8 +89,13 @@ staged-but-not-yet-deployed UP mod:
   `scripts`, `python`, `particles`, `resource`, `cfg`, `dlg`) ->
   `Unofficial_Patch/<dir>/` when UP is present, else `Vampire/<dir>/`
 - Archives already rooted at the game root (`Unofficial_Patch/`,
-  `Patch_Extras/`, `Vampire/`, `Docs/`, `Vampire.exe`, `Version.inf`, and
-  `Bin/` via the `bin` rule) deploy relative to the game root.
+  `Patch_Extras/`, `Docs/`, `Vampire.exe`, `Vampire.exe.12`,
+  `Vampire-loader.txt`, `Version.inf`, and `Bin/` via the `bin` rule)
+  deploy relative to the game root. A shipped top-level `Vampire/` folder
+  is stripped at install (`mod_folder_strip_prefixes`) and Source-engine
+  dirs use an `exists_only` rule, so Vampire-bound files always go
+  through the standard deploy/Core/Restore lifecycle, never custom
+  routing into `Vampire/`.
 
 Inno Setup `.exe` installers (e.g. Unofficial Patch 12.0.15) are inspected
 and installed via `innoextract` (`Utils/archives/inno.py`): the `app/`

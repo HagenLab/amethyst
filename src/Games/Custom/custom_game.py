@@ -158,6 +158,7 @@ def _defn_to_custom_rules(defn: dict) -> list[CustomRule]:
                                     exclude_extensions=list(entry.get("exclude_extensions", [])),
                                     dest_if_exists=str(entry.get("dest_if_exists", "") or ""),
                                     exists_path=str(entry.get("exists_path", "") or ""),
+                                    exists_only=bool(entry.get("exists_only", False)),
                                     rule_id=rule_id))
     return rules
 

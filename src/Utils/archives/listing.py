@@ -73,9 +73,12 @@ def list_archive(archive, cancel=None) -> list[ArchiveMember]:
                     stat.S_ISLNK(mode), bool(item.flag_bits & 1)))
         return rows
     if archive.suffix.lower() == ".exe":
-        from Utils.archives.inno import find_innoextract, is_inno_setup, list_entries
-        find_innoextract()  # clear error when the tool is missing
-        if is_inno_setup(archive):
+        from Utils.archives.inno import InnoSetupError, is_inno_setup, list_entries
+        try:
+            _is_inno = is_inno_setup(archive)
+        except InnoSetupError:
+            _is_inno = False  # tool missing: fall through to 7z listing below
+        if _is_inno:
             return [ArchiveMember(e.path, e.size) for e in list_entries(archive, cancel=cancel)]
     if kind in TAR_TYPES and tarfile.is_tarfile(archive):
         with tarfile.open(archive) as source:

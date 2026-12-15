@@ -780,6 +780,10 @@ class CustomRule:
                  ``dest``.  Mirrors Vortex mod-type ``test()`` predicates
                  like Bloodlines' ``vtmb-up-modtype`` (Unofficial Patch
                  folder non-empty).  Both must be set together.
+    exists_only - when True the rule only claims files while ``exists_path``
+                 is present; otherwise it is skipped entirely so files fall
+                 through to the standard deploy (e.g. Bloodlines Source
+                 content going to Vampire/ only when no UP folder exists).
     rule_id    - stable handler identity; keep it when editing or reordering.
 
     Placement behaviour:
@@ -804,6 +808,7 @@ class CustomRule:
     flatten_contents: bool = False
     dest_if_exists: str = ""
     exists_path: str = ""
+    exists_only: bool = False
 
 
 @dataclass

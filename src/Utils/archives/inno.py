@@ -119,28 +119,26 @@ def list_entries(path, cancel=None) -> list[InnoEntry]:
     """List installer entries (machine-readable ``--silent --list`` output)."""
     tool = find_innoextract()
     path = Path(path)
-    rows = []
-    for raw in _run_list(path, tool, cancel=cancel):
-        # --silent --list prints one name per line; tolerate a leading size.
-        match = re.match(r"^(\d+)\s+(.*)$", raw)
-        size = int(match.group(1)) if match else None
-        name = match.group(2) if match else raw
-        rows.append(InnoEntry(strip_app_prefix(name), size))
-    return rows
+    # --silent --list prints only names (sizes need --list-sizes); a leading
+    # number is part of the filename (e.g. "2 Extras.txt"), not a size.
+    return [InnoEntry(strip_app_prefix(raw)) for raw in _run_list(path, tool, cancel=cancel)]
 
 
 _SUFFIX_TAIL_RE = re.compile(r"(?:#([^#@$]+)|@([^#@$]+)|\$(\d+))$")
 
 
 def _parse_variant_segment(segment: str):
-    """Split one path segment into (plain, component-or-None).
+    """Split a filename into (plain, key-or-None, index-or-None).
 
     Handles innoextract rename-all suffix chains appended to a filename:
     ``#<component>``, ``@<lang|arch>`` and ``$<index>`` in any combination
-    (e.g. ``foo.dat#plus$0``, ``foo.dat#basic@en``). The component label is
-    the ``#`` token when present, else the ``@`` token, else ``$<index>``."""
+    (e.g. ``foo.dat#plus$0``, ``foo.dat#basic@en``). Tokens are collected
+    separately (the loop reads right-to-left, so a trailing ``@lang`` must
+    not shadow the ``#component``); the key is the ``#`` token plus the
+    ``@`` token when present, else the ``@`` token, else ``$<index>``."""
     plain = segment
     component = None
+    language = None
     index = None
     saw_suffix = False
     while plain:
@@ -150,33 +148,24 @@ def _parse_variant_segment(segment: str):
         saw_suffix = True
         if match.group(1) is not None and component is None:
             component = match.group(1)
-        elif match.group(2) is not None and component is None:
-            component = match.group(2)
+        elif match.group(2) is not None and language is None:
+            language = match.group(2)
         elif match.group(3) is not None and index is None:
             index = match.group(3)
         plain = plain[:match.start()]
     if not saw_suffix:
-        return segment, None
-    if component is None:
-        component = f"${index}" if index is not None else "variant"
-    return plain, component
-
-
-def _parse_variant_rel(rel: str):
-    """(plain_rel, component-or-None) for a ``/``-separated relative path.
-
-    Every segment is parsed, so a ``#<component>`` suffix on a directory
-    segment (component ids containing ``/``) is handled too."""
-    plain_parts = []
-    component = None
-    for segment in rel.split("/"):
-        plain, seg_component = _parse_variant_segment(segment)
-        plain_parts.append(plain)
-        if component is None and seg_component is not None and "#" in segment:
-            component = seg_component
-        elif component is None and seg_component is not None:
-            component = seg_component
-    return "/".join(plain_parts), component
+        return segment, None, None
+    if component is not None and language is not None:
+        key = f"{component}@{language}"
+    elif component is not None:
+        key = component
+    elif language is not None:
+        key = language
+    elif index is not None:
+        key = f"${index}"
+    else:
+        key = "variant"
+    return plain, key, index
 
 
 @dataclass
@@ -217,30 +206,65 @@ class InnoInfo:
         return names[0] if names else ""
 
 
-def detect_variants(extract_dir: Path) -> InnoInfo:
+def colliding_paths(entries) -> set[str]:
+    """Plain destination paths that appear more than once in a file list."""
+    seen: set[str] = set()
+    dupes: set[str] = set()
+    for entry in entries:
+        name = entry.path if isinstance(entry, InnoEntry) else str(entry)
+        if name in seen:
+            dupes.add(name)
+        seen.add(name)
+    return dupes
+
+
+def detect_variants(extract_dir: Path, colliding: set[str] | None = None) -> InnoInfo:
     """Group rename-all variant files in *extract_dir* by their plain path.
 
-    Per innoextract's rename rules, ``#<component>`` is appended only to
-    files specific to a single component: with an unfiltered base entry and
-    a ``Components: plus`` override, extraction yields the base file
-    **unsuffixed** (``foo.dat``) plus ``foo.dat#plus``. That unsuffixed file
-    participates in the group as component ``"basic"`` (or ``"base"`` when a
-    ``#basic`` variant already exists)."""
+    Only the final path segment is parsed for innoextract suffixes, and
+    only plain paths in *colliding* (duplicate destinations from the
+    installer's own ``--list`` output) are grouped — a shipped asset such
+    as ``icon@1x.png`` is never mistaken for a variant. Under
+    ``--collisions=rename-all`` an unfiltered base entry may extract
+    unsuffixed, as ``foo.dat$0``, or with a ``#basic`` suffix beside a
+    ``foo.dat#plus`` override; the unsuffixed/``$N``-only member is labeled
+    ``"basic"`` (``"base"`` when a ``#basic`` variant already exists)."""
     extract_dir = Path(extract_dir)
     by_plain: dict[str, dict[str, str]] = {}
     unsuffixed: set[str] = set()
     for path in sorted(p for p in extract_dir.rglob("*") if p.is_file()):
         rel = path.relative_to(extract_dir).as_posix()
-        plain_rel, component = _parse_variant_rel(rel)
-        if component is None:
+        plain_name, key, index = _parse_variant_segment(path.name)
+        parent = rel[: len(rel) - len(path.name)]
+        plain_rel = parent + plain_name
+        if key is None:
             unsuffixed.add(rel)
             continue
-        by_plain.setdefault(plain_rel, {})[component] = rel
+        if colliding is not None and plain_rel not in colliding:
+            continue  # shipped name, not a collision-generated suffix
+        if not plain_rel or ".." in plain_rel.split("/") or "" in plain_rel.split("/"):
+            continue
+        variants = by_plain.setdefault(plain_rel, {})
+        if key in variants:
+            # Disambiguate (#plus$0 vs #plus$1): fold the $ index into the key.
+            key = f"{key}${index}" if index is not None else key
+            counter = 0
+            while key in variants:
+                counter += 1
+                key = f"{key}${counter}"
+        variants[key] = rel
     groups: list[InnoVariantGroup] = []
     for plain, variants in sorted(by_plain.items()):
         if plain in unsuffixed:
             label = "base" if "basic" in variants else "basic"
             variants = {label: plain, **variants}
+        elif (any(k.startswith("$") for k in variants)
+              and any(not k.startswith("$") for k in variants)):
+            # rename-all may suffix the unfiltered base entry with "$N" only.
+            base_key = next(k for k in variants if k.startswith("$"))
+            label = "base" if "basic" in variants else "basic"
+            variants = {label: variants[base_key],
+                        **{k: v for k, v in variants.items() if k != base_key}}
         if len(variants) > 1:
             groups.append(InnoVariantGroup(plain, variants))
     return InnoInfo(groups)
@@ -269,6 +293,11 @@ def apply_selection(extract_dir: Path, info: InnoInfo, selected=None) -> str:
                 else next(iter(group.variants))
         chosen_rel = group.variants[chosen_name]
         plain = extract_dir / group.plain_path
+        try:
+            plain.resolve(strict=False).relative_to(extract_dir.resolve(strict=False))
+        except ValueError as exc:
+            raise InnoSetupError(
+                f"Inno Setup path escapes the extract directory: {group.plain_path!r}") from exc
         plain.parent.mkdir(parents=True, exist_ok=True)
         if chosen_rel != group.plain_path:
             if plain.exists():
@@ -298,16 +327,27 @@ def strip_app_tree(dest_dir: Path) -> None:
                 break
         else:
             return
-    for child in list(app.iterdir()):
+    # Rename the app tree aside first: a child also named "app" must not
+    # target its own source directory while merging.
+    staging = dest_dir / ".mm_inno_app"
+    counter = 0
+    while staging.exists():
+        counter += 1
+        staging = dest_dir / f".mm_inno_app{counter}"
+    app.rename(staging)
+    for child in list(staging.iterdir()):
         target = dest_dir / child.name
-        if target.exists() and target != app:
+        if target.exists() or target.is_symlink():
             if target.is_dir() and not target.is_symlink() and child.is_dir() and not child.is_symlink():
                 shutil.copytree(child, target, dirs_exist_ok=True)
                 shutil.rmtree(child)
                 continue
-            target.unlink()
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
         shutil.move(str(child), str(target))
-    app.rmdir()
+    staging.rmdir()
 
 
 def extract_inno(path, dest_dir: Path, cancel=None, log_fn=None) -> bool:
@@ -321,7 +361,7 @@ def extract_inno(path, dest_dir: Path, cancel=None, log_fn=None) -> bool:
     dest_dir.mkdir(parents=True, exist_ok=True)
     if cancel is not None and cancel.is_set():
         return False
-    cmd = [tool, "--extract", "--exclude-temp", "--collisions=rename-all",
+    cmd = [tool, "--extract", "--test", "--exclude-temp", "--collisions=rename-all",
            "--output-dir", str(dest_dir), "--", str(path)]
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,

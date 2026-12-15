@@ -229,6 +229,11 @@ def manifest_to_definition(manifest: dict) -> dict:
 
     if game_id == "vampirebloodlines" and "vtmb-up-modtype" in vortex_mod_types:
         definition["custom_routing_rules"] = _vtmb_routing_rules()
+        # Root-level archives ship a Vampire/ top folder; stripping it at
+        # install time stages those files for the standard Vampire/ deploy
+        # (correct Core backup / Restore lifecycle) instead of nesting
+        # them under Vampire/Vampire or custom-routing into Vampire/.
+        definition["mod_folder_strip_prefixes"] = ["Vampire"]
         warnings.append(
             "vtmb_up_routing: Caine/UP layouts routed via custom_routing_rules "
             "(conditional on a non-empty Unofficial_Patch in the game folder "
@@ -264,9 +269,13 @@ def _vtmb_routing_rules() -> list[dict]:
     up = "Unofficial_Patch"
     return [
         # Archives already rooted at the game root deploy relative to it,
-        # not nested under Vampire/ (the standard mod_data_path).
+        # not nested under Vampire/ (the standard mod_data_path). Vampire/
+        # itself is deliberately absent: those files go through the
+        # standard deploy (top segment stripped at install time via
+        # mod_folder_strip_prefixes) so they stay out of the Vampire_Core
+        # vanilla backup and Restore removes them cleanly.
         {"rule_id": "vtmb-root-folders", "dest": "",
-         "folders": [up, "Patch_Extras", "Vampire", "Docs"]},
+         "folders": [up, "Patch_Extras", "Docs"]},
         # Caine layout (b): bin/loader/... (+ bin/SDL3.dll) at the archive
         # root. A root-level Bin/ archive lands here too (Bin/... relative
         # to the game root when UP is absent).
@@ -279,9 +288,12 @@ def _vtmb_routing_rules() -> list[dict]:
         {"rule_id": "vtmb-licenses", "dest": "Bin", "folders": ["*-licenses"],
          "dest_if_exists": f"{up}/bin", "exists_path": up},
         # Caine layout (c): Source-engine content dirs go to the UP folder
-        # when the Unofficial Patch is present, else the normal Vampire/.
+        # when the Unofficial Patch is present (exists_only: the rule is
+        # inactive otherwise, so files fall through to the standard
+        # Vampire/ deploy and its Core/Restore lifecycle instead of being
+        # custom-routed into Vampire/ before move_to_core).
         {"rule_id": "vtmb-source-dirs", "dest": "Vampire",
-         "folders": list(_VTMB_SOURCE_DIRS),
+         "folders": list(_VTMB_SOURCE_DIRS), "exists_only": True,
          "dest_if_exists": up, "exists_path": up},
         # Loose game-root files shipped by root-level archives.
         {"rule_id": "vtmb-root-files", "dest": "", "flatten": True,

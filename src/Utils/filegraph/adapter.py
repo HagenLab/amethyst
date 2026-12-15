@@ -1042,6 +1042,10 @@ class GameCandidateAdapter:
         self._path_flags.clear()
         self._ignored_paths.clear()
         self._custom_claim_cache.clear()
+        # Conditional-routing presence may have changed (UP staged/removed
+        # since the last manifest); re-probe on the next claim computation.
+        if getattr(self, "_condition_cache", None):
+            self._condition_cache.clear()
         inventory = inventory if inventory is not None else _shared_inventory.get()
         if mod_name == OVERWRITE_NAME:
             root = self.overwrite
