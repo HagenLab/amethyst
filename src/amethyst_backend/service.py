@@ -258,6 +258,21 @@ class AmethystService:
         return list(value)
 
     @staticmethod
+    def _inno_selection(params: dict[str, Any], installer_policy: str) -> list[str] | None:
+        if "inno_selected" not in params:
+            return None
+        value = params["inno_selected"]
+        if (installer_policy == "defaults" or "bain_selected" in params
+                or "fomod_selections" in params or "bundle_selected" in params
+                or not isinstance(value, list) or len(value) > 256
+                or any(not isinstance(name, str) or not name for name in value)
+                or len(set(value)) != len(value)):
+            raise ServiceError(-32602, "invalid_params",
+                               "'inno_selected' must be a list of unique Inno component names, supplied alone.",
+                               {"parameter": "inno_selected"})
+        return list(value)
+
+    @staticmethod
     def _fomod_selection(params: dict[str, Any], installer_policy: str) -> dict | None:
         if "fomod_selections" not in params:
             return None
@@ -4509,7 +4524,7 @@ class AmethystService:
             params,
             {
                 "game", "profile", "archive_id", "name",
-                "installer_policy", "if_exists", "bain_selected",
+                "installer_policy", "if_exists", "bain_selected", "inno_selected",
                 "fomod_selections", "bundle_selected", "installer_revision",
                 "archive_path", "content_prefix", "multi_mod_selected", "multi_mod_names", "multi_mod_policies", "interactive",
             },
@@ -4556,11 +4571,12 @@ class AmethystService:
             )
         if installer_policy == "verbatim" and any(
                 key in params for key in (
-                    "bain_selected", "fomod_selections", "bundle_selected")):
+                    "bain_selected", "inno_selected", "fomod_selections", "bundle_selected")):
             raise ServiceError(-32602, "invalid_params",
                                "Verbatim installation cannot use installer selections.",
                                {"parameter": "installer_policy"})
         bain_selected = self._bain_selection(params, installer_policy)
+        inno_selected = self._inno_selection(params, installer_policy)
         fomod_selections = self._fomod_selection(params, installer_policy)
         bundle_selected = self._bundle_selection(params, installer_policy)
         if_exists = params.get("if_exists", "fail")
@@ -4591,6 +4607,7 @@ class AmethystService:
                 "name": name or None,
                 "installer_policy": installer_policy,
                 "bain_selected": bain_selected,
+                "inno_selected": inno_selected,
                 "fomod_selections": fomod_selections,
                 "bundle_selected": bundle_selected,
                 "if_exists": if_exists,
@@ -6727,7 +6744,7 @@ class AmethystService:
             )
         if installer_policy == "verbatim" and any(
                 key in params for key in (
-                    "bain_selected", "fomod_selections", "bundle_selected")):
+                    "bain_selected", "inno_selected", "fomod_selections", "bundle_selected")):
             raise ServiceError(-32602, "invalid_params",
                                "Verbatim installation cannot use installer selections.",
                                {"parameter": "installer_policy"})

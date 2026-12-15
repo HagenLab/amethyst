@@ -18,7 +18,7 @@ from Utils.deployment.shared import CustomRule
 _FIELDS = tuple(key for key in CustomRule.__dataclass_fields__ if key != "rule_id")
 _LISTS = ("extensions", "folders", "filenames", "companion_extensions",
           "mirror_dests", "exclude_extensions")
-_FLAGS = ("loose_only", "flatten", "flatten_contents", "include_siblings", "to_prefix")
+_FLAGS = ("loose_only", "flatten", "flatten_contents", "include_siblings", "to_prefix", "exists_only")
 
 
 def rule_values(rule: CustomRule) -> dict:
@@ -66,6 +66,14 @@ def validate_rule(values: dict) -> CustomRule:
     if not isinstance(result["dest"], str):
         raise ValueError("Enter a relative destination.")
     result["dest"] = _relative_path(result["dest"])
+    for key in ("dest_if_exists", "exists_path"):
+        if not isinstance(result[key], str):
+            raise ValueError("Enter a relative destination.")
+        result[key] = _relative_path(result[key])
+    if bool(result["dest_if_exists"]) != bool(result["exists_path"]):
+        raise ValueError("dest_if_exists and exists_path must be set together.")
+    if result.get("exists_only") and not result["exists_path"]:
+        raise ValueError("exists_only rules must set exists_path.")
     for key in _FLAGS:
         if type(result[key]) is not bool:
             raise ValueError("Invalid routing option: " + key)

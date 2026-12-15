@@ -156,6 +156,9 @@ def _defn_to_custom_rules(defn: dict) -> list[CustomRule]:
                                     to_prefix=to_prefix,
                                     mirror_dests=list(entry.get("mirror_dests", [])),
                                     exclude_extensions=list(entry.get("exclude_extensions", [])),
+                                    dest_if_exists=str(entry.get("dest_if_exists", "") or ""),
+                                    exists_path=str(entry.get("exists_path", "") or ""),
+                                    exists_only=bool(entry.get("exists_only", False)),
                                     rule_id=rule_id))
     return rules
 

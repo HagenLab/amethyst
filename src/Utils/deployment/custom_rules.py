@@ -200,7 +200,7 @@ def _match_single_rule(
                     break
             else:
                 for pi, seg in enumerate(parts[:-1]):
-                    if seg == f:
+                    if seg == f or ("*" in f and fnmatch.fnmatchcase(seg, f)):
                         strip_len = sum(len(parts[j]) + 1 for j in range(pi))
                         folder_hit = True
                         break
@@ -231,8 +231,85 @@ def _normalise_rule(rule: "CustomRule") -> tuple["CustomRule", set[str], list[st
     )
 
 
+def _resolve_case_insensitive(root: Path, rel: str) -> Path | None:
+    """Resolve ``rel`` under ``root`` matching each segment case-insensitively."""
+    current = Path(root)
+    for segment in rel.replace("\\", "/").strip("/").split("/"):
+        if not segment:
+            continue
+        if current.is_dir():
+            match = next(
+                (c for c in current.iterdir() if c.name.lower() == segment.lower()), None)
+            if match is None:
+                return None
+            current = match
+        else:
+            return None
+    return current
+
+
+def condition_present(rule: "CustomRule", game_root: Path | None,
+                      staging_root: Path | None = None) -> bool:
+    """Whether a conditional rule's ``exists_path`` is present.
+
+    Present = a non-empty directory (or any file) at that game-root-relative
+    path in the game folder, or under any mod folder in the active staging
+    folder (mirrors Vortex's mod-type ``test()`` which checks the game
+    folder; staging covers a not-yet-deployed provider mod)."""
+    probe = (getattr(rule, "exists_path", "") or "").strip("/")
+    if not probe:
+        return False
+    roots: list[Path] = []
+    if game_root is not None:
+        roots.append(Path(game_root))
+    if staging_root is not None and Path(staging_root).is_dir():
+        roots.extend(c for c in Path(staging_root).iterdir() if c.is_dir())
+    for root in roots:
+        found = _resolve_case_insensitive(root, probe)
+        if found is None:
+            continue
+        if found.is_dir():
+            try:
+                if any(found.iterdir()):
+                    return True
+            except OSError:
+                continue
+        elif found.exists():
+            return True
+    return False
+
+
+def _present_for(rule: "CustomRule", present=None) -> bool:
+    if present is None:
+        return False
+    if callable(present):
+        return bool(present(rule))
+    if isinstance(present, dict):
+        return bool(present.get(getattr(rule, "exists_path", ""), False))
+    return bool(present)
+
+
+def rule_active(rule: "CustomRule", present=None) -> bool:
+    """Whether a rule claims files at all: ``exists_only`` rules are inactive
+    while their condition path is absent (files fall through to standard
+    deploy instead of being custom-routed)."""
+    if getattr(rule, "exists_only", False):
+        return _present_for(rule, present)
+    return True
+
+
+def effective_dest(rule: "CustomRule", present=None) -> str:
+    """The dest a rule deploys to, honouring ``dest_if_exists``.
+
+    ``present`` may be a bool, a ``{exists_path: bool}`` mapping, a callable
+    taking the rule, or None (fall back to ``dest``)."""
+    if not getattr(rule, "dest_if_exists", ""):
+        return rule.dest
+    return rule.dest_if_exists if _present_for(rule, present) else rule.dest
+
+
 def compute_prefix_handled(
-    entries: list[tuple[str, str]], rules: list["CustomRule"],
+    entries: list[tuple[str, str]], rules: list["CustomRule"], exists_present=None,
 ) -> tuple[set[str], list[tuple[str, str, "CustomRule", int, str]]]:
     """Return ``(prefix_handled, prefix_primaries)`` - only the entries
     claimed by ``to_prefix`` rules.
@@ -255,6 +332,8 @@ def compute_prefix_handled(
         by_parent.setdefault(rel_lower.rpartition("/")[0], []).append(
             (rel_str, mod_name, rel_lower))
     for rule, folders, exts, filenames in norm_rules:
+        if not rule_active(rule, exists_present):
+            continue
         new_primary_keys: list[tuple[str, str, int, str]] = []
         for rel_str, mod_name, rel_lower in indexed:
             if rel_lower in all_handled:
@@ -320,7 +399,7 @@ def compute_prefix_handled(
 
 
 def compute_rule_claims(
-    entries: list[tuple[str, str]], rules: list["CustomRule"],
+    entries: list[tuple[str, str]], rules: list["CustomRule"], exists_present=None,
 ) -> tuple[set[str], set[str]]:
     """Return paths claimed by non-prefix and prefix rules respectively.
 
@@ -348,6 +427,8 @@ def compute_rule_claims(
 
     claims: dict[str, bool] = {}  # rel_lower -> to_prefix
     for rule, folders, exts, filenames in norm_rules:
+        if not rule_active(rule, exists_present):
+            continue
         new_primaries: list[tuple[str, str, int, str]] = []
         for rel_str, mod_name, rel_lower in indexed:
             if rel_lower in claims:
@@ -462,6 +543,7 @@ def compute_routed_dest(
     norm_rules: list[tuple["CustomRule", set[str], list[str], set[str]]],
     strip_prefixes: set[str] | None = None,
     data_prefix: str = "",
+    exists_present=None,
 ) -> str:
     """Return the game-root-relative destination a single file deploys to.
 
@@ -493,6 +575,8 @@ def compute_routed_dest(
     """
     rel_lower = rel_key.replace("\\", "/").lower()
     for rule, folders, exts, filenames in norm_rules:
+        if not rule_active(rule, exists_present):
+            continue
         if rule.to_prefix:
             # Prefix-routed files land in the Proton prefix, a distinct
             # namespace from game-root files - never a cross conflict here.
@@ -504,7 +588,7 @@ def compute_routed_dest(
         if hit is None:
             continue
         strip_len, _matched_ext = hit
-        dest = rule.dest.replace("\\", "/").strip("/").lower()
+        dest = effective_dest(rule, exists_present).replace("\\", "/").strip("/").lower()
         if rule.include_siblings and "/" in rel_lower:
             # Include-siblings preserves the full mod-relative path under dest
             # (container = topmost folder, so tail == the whole rel_path).
@@ -526,7 +610,7 @@ def compute_routed_dest(
 
 
 def compute_routed_destinations(
-    relative_paths: list[str], rules: list["CustomRule"],
+    relative_paths: list[str], rules: list["CustomRule"], exists_present=None,
 ) -> dict[str, list[tuple[bool, str]]]:
     """Resolve every custom-rule claim for one whole mod manifest.
 
@@ -556,7 +640,7 @@ def compute_routed_destinations(
 
     def destinations(rule: "CustomRule", tail: str) -> list[tuple[bool, str]]:
         result = []
-        for raw_dest in (rule.dest, *rule.mirror_dests):
+        for raw_dest in (effective_dest(rule, exists_present), *rule.mirror_dests):
             destination = str(raw_dest).replace("\\", "/").strip("/")
             full = (
                 f"{destination}/{tail}"
@@ -566,6 +650,8 @@ def compute_routed_destinations(
         return result
 
     for rule, folders, extensions, filenames in normalise_rules(rules):
+        if not rule_active(rule, exists_present):
+            continue
         new_primaries: list[tuple[str, int, str]] = []
         for relative, lower in indexed:
             if lower in claims:
@@ -750,11 +836,21 @@ def deploy_custom_rules(
             return prefix_root
         return game_root
 
+    _condition_cache: dict[str, bool] = {}
+
+    def _condition(rule: CustomRule) -> bool:
+        key = (getattr(rule, "exists_path", "") or "").strip("/")
+        if key not in _condition_cache:
+            _condition_cache[key] = condition_present(rule, game_root, staging_root)
+        return _condition_cache[key]
+
     def _rule_dest_bases(rule: CustomRule) -> list[Path]:
-        """Return every destination dir for this rule: ``dest`` plus any
+        """Return every destination dir for this rule: the effective ``dest``
+        (``dest_if_exists`` when its condition path is present) plus any
         ``mirror_dests``, each resolved under the rule's base root."""
         base = _rule_base(rule)
-        return [base / d if d else base for d in (rule.dest, *rule.mirror_dests)]
+        dest = effective_dest(rule, _condition(rule) if getattr(rule, "dest_if_exists", "") else None)
+        return [base / d if d else base for d in (dest, *rule.mirror_dests)]
 
     # Custom-rule paths bypass the normal deploy handler, so resolve their
     # final destinations here too.  This is deliberately a deployment-time
@@ -779,6 +875,9 @@ def deploy_custom_rules(
     if skipped:
         _log(f"  Skipping {len(skipped)} prefix-routed rule(s): no Proton prefix configured.")
     rules = [r for r in rules if not (r.to_prefix and prefix_root is None)]
+    # exists_only rules whose condition path is absent claim nothing: their
+    # files fall through to the standard deploy lifecycle.
+    rules = [r for r in rules if rule_active(r, _condition(r) if getattr(r, "exists_only", False) else None)]
     if not rules and projected_data_prefix is None and resolved_entries is None:
         return set()
     overwrite_dir = staging_root.parent / "overwrite"
@@ -1753,6 +1852,9 @@ __all__ = [
     "_CUSTOM_RULES_ROOTS_NAME",
     "deploy_custom_rules",
     "compute_routed_dest",
+    "condition_present",
+    "effective_dest",
+    "rule_active",
     "compute_routed_destinations",
     "compute_rule_claims",
     "restore_custom_rules",

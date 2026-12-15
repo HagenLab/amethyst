@@ -74,12 +74,35 @@ worked example: `game_id vampirebloodlines`, `exe_name Vampire.exe`,
 `nexus_game_domain vampirebloodlines`,
 `vortex_mod_types {"vtmb-up-modtype": {"dest": "Unofficial_Patch"}}`.
 
-**Open question Q1 (unchanged, not guessed):** the archive layouts of the
-Unofficial Patch and Caine mods. The adapter therefore emits only the
-`vortex_mod_types` destination from the manifest and invents **no**
-routing/install matcher for `vtmb-up-modtype` (its Vortex `test()` is
-"folder non-empty", which must not be copied). Confirming Q1 on the GPD is
-part of the test steps below.
+**Q1 resolved (issue #5):** the adapter now also emits Bloodlines routing
+rules for the three real Caine layouts and game-rooted archives. The
+Vortex `vtmb-up-modtype` `test()` ("`Unofficial_Patch` folder non-empty",
+GPL-3, reused with attribution) becomes the conditional
+`exists_path`/`dest_if_exists` routing predicate, also satisfied by a
+staged-but-not-yet-deployed UP mod:
+
+- `loader/<name>.vtm` (+ `*-licenses/`) -> `Unofficial_Patch/bin/loader/`
+  when UP is present, else `Bin/loader/`
+- `bin/loader/...` (+ `bin/SDL3.dll`) -> `Unofficial_Patch/bin/...` when UP
+  is present, else `Bin/...`
+- Source-engine dirs (`shaders`, `materials`, `models`, `maps`, `sound`,
+  `scripts`, `python`, `particles`, `resource`, `cfg`, `dlg`) ->
+  `Unofficial_Patch/<dir>/` when UP is present, else `Vampire/<dir>/`
+- Archives already rooted at the game root (`Unofficial_Patch/`,
+  `Patch_Extras/`, `Docs/`, `Vampire.exe`, `Vampire.exe.12`,
+  `Vampire-loader.txt`, `Version.inf`, and `Bin/` via the `bin` rule)
+  deploy relative to the game root. A shipped top-level `Vampire/` folder
+  is stripped at install (`mod_folder_strip_prefixes`) and Source-engine
+  dirs use an `exists_only` rule, so Vampire-bound files always go
+  through the standard deploy/Core/Restore lifecycle, never custom
+  routing into `Vampire/`.
+
+Inno Setup `.exe` installers (e.g. Unofficial Patch 12.0.15) are inspected
+and installed via `innoextract` (`Utils/archives/inno.py`): the `app/`
+prefix is stripped, colliding component variants (basic vs plus) are
+exposed as `inno_selected` choices with a deterministic default, and a
+missing `innoextract` is a clear error. GPD test steps for both pieces are
+in the issue #5 PR description.
 
 ## Regenerate / CI
 

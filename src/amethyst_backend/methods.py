@@ -310,7 +310,7 @@ REGISTRY = MappingProxyType({
         lambda service, params: service._start_remove_downloads(params), effect='write'),
     'downloads.inspect.start': Method('game profile', 'archive_id archive_path name', "Inspect an archive's installer choices and destination without installing it.",
         lambda service, params: service._start_inspect_download(params), cancellable=True),
-    'downloads.install.start': Method('game profile', 'archive_id archive_path bain_selected bundle_selected content_prefix fomod_selections if_exists installer_policy installer_revision interactive multi_mod_names multi_mod_policies multi_mod_selected name', 'Install an inventory archive or an absolute local archive path.',
+    'downloads.install.start': Method('game profile', 'archive_id archive_path bain_selected bundle_selected content_prefix fomod_selections if_exists inno_selected installer_policy installer_revision interactive multi_mod_names multi_mod_policies multi_mod_selected name', 'Install an inventory archive or an absolute local archive path.',
         lambda service, params: service._start_install_download(params), effect='write', cancellable=True),
     'nexus.auth.get': Method('', '', 'Inspect saved-credential and active-login state without exposing credentials.',
         lambda service, params: service._get_nexus_auth(params)),

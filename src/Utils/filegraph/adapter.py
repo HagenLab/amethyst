@@ -703,10 +703,23 @@ class GameCandidateAdapter:
         return f"{prefix}/{relative}" if prefix and relative else prefix or relative
 
     def _custom_claims(self, paths):
-        from Utils.deployment.custom_rules import compute_routed_destinations
+        from Utils.deployment.custom_rules import compute_routed_destinations, condition_present
         key = tuple(paths)
         if key not in self._custom_claim_cache:
-            self._custom_claim_cache[key] = compute_routed_destinations(paths, self._routing_rules)
+            cache = getattr(self, "_condition_cache", None)
+            if cache is None:
+                cache = self._condition_cache = {}
+            def present(rule):
+                probe = (getattr(rule, "exists_path", "") or "").strip("/")
+                if probe not in cache:
+                    try:
+                        game_root = self.game.get_game_path()
+                    except Exception:
+                        game_root = None
+                    cache[probe] = condition_present(rule, game_root, self.staging)
+                return cache[probe]
+            self._custom_claim_cache[key] = compute_routed_destinations(
+                paths, self._routing_rules, exists_present=present)
         return self._custom_claim_cache[key]
 
     def _routes_for_manifest(
@@ -1029,6 +1042,10 @@ class GameCandidateAdapter:
         self._path_flags.clear()
         self._ignored_paths.clear()
         self._custom_claim_cache.clear()
+        # Conditional-routing presence may have changed (UP staged/removed
+        # since the last manifest); re-probe on the next claim computation.
+        if getattr(self, "_condition_cache", None):
+            self._condition_cache.clear()
         inventory = inventory if inventory is not None else _shared_inventory.get()
         if mod_name == OVERWRITE_NAME:
             root = self.overwrite
