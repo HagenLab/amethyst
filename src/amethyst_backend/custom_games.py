@@ -26,6 +26,38 @@ def _clean(definition):
     return {key: value for key, value in definition.items() if not key.startswith("_")}
 
 
+def vortex_definition(game_id):
+    """Fresh definition adapted from the bundled Vortex manifest for *game_id* (#10).
+
+    This is the AppImage-only way to (re)derive a manifest-derived custom game
+    definition: no source checkout or host python import needed. Raises the
+    adapter's ``VortexAdapterError`` when no adaptable manifest exists."""
+    from Utils.games.vortex_adapter import definition_for_game
+    return definition_for_game(game_id)
+
+
+def vortex_manifest_status(game_id, saved_definition):
+    """Whether a bundled Vortex manifest can refresh *saved_definition*, and whether it differs (#10).
+
+    ``available`` is False when the game has no adaptable bundled manifest
+    (the common case for hand-made custom games); ``stale`` is True when the
+    freshly adapted definition differs from the saved one — e.g. a game saved
+    before a routing update shipped. The comparison validates the saved
+    definition first, so a merely un-normalized stored shape is not stale."""
+    from Utils.games.vortex_adapter import VortexAdapterError
+    try:
+        fresh = vortex_definition(game_id)["definition"]
+    except VortexAdapterError as exc:
+        return {"available": False, "game_id": game_id, "reason": str(exc)}
+    except Exception as exc:  # manifest adapter unavailable in this environment
+        return {"available": False, "game_id": game_id, "reason": str(exc)}
+    try:
+        saved = validate_definition(_clean(dict(saved_definition)))
+    except Exception:
+        return {"available": True, "game_id": game_id, "stale": True}
+    return {"available": True, "game_id": game_id, "stale": saved != fresh}
+
+
 def get_definition(game_id):
     store = HandlerSources()
     selected = store.selected_handler(game_id)
@@ -34,9 +66,10 @@ def get_definition(game_id):
     definition = dict(selected["definition"])
     definition["game_id"] = game_id
     definition["name"] = store._state()["names"].get(game_id, definition["name"])
-    return {"definition": _clean(definition), "source": selected["source_id"],
+    cleaned = _clean(definition)
+    return {"definition": cleaned, "source": selected["source_id"],
             "source_key": selected["key"], "revision": _state_revision(game_id),
-            "local_on_save": True}
+            "local_on_save": True, "vortex_manifest": vortex_manifest_status(game_id, cleaned)}
 
 
 def _state_revision(game_id):

@@ -1132,7 +1132,7 @@ class AmethystService:
         )
         from Utils.games.custom_definitions import definition_schema, validate_definition
         from Utils.github.handler_sources import HandlerSources
-        from .custom_games import get_definition, plan_save, plan_remove, save, remove
+        from .custom_games import get_definition, plan_save, plan_remove, save, remove, vortex_definition
 
         self._require_idle_state()
         required, optional, _ = CUSTOM_GAME_METHODS[method]
@@ -1154,6 +1154,32 @@ class AmethystService:
                 if method.endswith("export"):
                     return {"code": encode_custom_game_definition(definition)}
                 return {"definition": definition}
+            if method == "games.custom.vortex.definition":
+                # `game` may be an existing handler (custom or built-in) or a
+                # bare manifest game ID with no handler yet (#10), so this runs
+                # before the strict handler resolution below.
+                from Utils.games.vortex_adapter import VortexAdapterError
+                raw = self._required_text(params, "game")
+                gid = raw
+                try:
+                    gid = self._resolve_game(raw).game_id
+                except Exception:
+                    pass
+                try:
+                    adapted = vortex_definition(gid)
+                except VortexAdapterError as exc:
+                    raise JobError("vortex_manifest_unavailable",
+                                   f"No adaptable bundled Vortex manifest for {raw!r}: {exc}") from exc
+                result = {"game_id": gid, "definition": adapted["definition"],
+                          "warnings": adapted["warnings"], "bespoke": adapted["bespoke"]}
+                try:
+                    saved = get_definition(gid)
+                except Exception:
+                    saved = None
+                if saved is not None:
+                    result["stale"] = saved["vortex_manifest"].get("stale")
+                    result["saved_revision"] = saved["revision"]
+                return result
             game = self._resolve_game(self._required_text(params, "game")) if "game" in params else None
             if game is not None and getattr(game, "is_instance", False):
                 game = next((candidate for candidate in self._games.values()
