@@ -62,7 +62,7 @@ def staging_file_owners(game, profile_dir, exclude_mod=None) -> dict:
             return {}
         enabled = None
         try:
-            enabled = {e.name.casefold() for e in read_modlist(profile_dir / "modlist.txt")
+            enabled = {e.name.casefold() for e in read_modlist(Path(profile_dir) / "modlist.txt")
                        if e.enabled and not e.is_separator}
         except Exception:
             enabled = None
@@ -119,7 +119,9 @@ def describe_choices(prepared):
                     "folder": bool(fi.is_folder),
                 } for fi in plugin.files]
                 conflicts = destination_conflicts(destinations, owners)
-                if conflicts["file_count"] and plugin.name in selected.get(group.name, []):
+                # Only visible steps can be prompted about; a hidden step's
+                # defaults never install, so they must not trip the prompt.
+                if visible and conflicts["file_count"] and plugin.name in selected.get(group.name, []):
                     default_conflicts = True
                 options.append({
                     "name": plugin.name,
