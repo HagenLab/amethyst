@@ -1839,10 +1839,13 @@ def prepare_archive(archive_path: str, game, profile_dir: Path, *,
         from Utils.archives.inno import colliding_paths, detect_variants, is_inno_setup, list_entries
         if is_inno_setup(archive):
             try:
-                colliding = colliding_paths(list_entries(archive))
+                entries = list_entries(archive)
+                colliding = colliding_paths(entries)
+                shipped = {entry.path for entry in entries} - colliding
             except Exception:
                 colliding = None
-            prepared.inno_info = detect_variants(extract_dir, colliding)
+                shipped = None
+            prepared.inno_info = detect_variants(extract_dir, colliding, shipped=shipped)
             if prepared.inno_info.has_variants:
                 log_fn("Inno Setup installer has colliding component variants: "
                        + ", ".join(prepared.inno_info.components) + ".")
