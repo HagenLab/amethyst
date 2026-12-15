@@ -1,0 +1,7 @@
+{
+  "repo": "Nexus-Mods/vortex-games",
+  "commit": "18bbee9baf1fefb2bf1f9d28ae0e39fb8266974e",
+  "commit_date": "2026-01-21",
+  "tarball": "https://github.com/Nexus-Mods/vortex-games/archive/18bbee9baf1fefb2bf1f9d28ae0e39fb8266974e.tar.gz",
+  "note": "Pin the exact upstream commit the committed manifests were generated from. Bump deliberately: regenerate, review the diff, commit."
+}

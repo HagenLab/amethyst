@@ -1,0 +1,61 @@
+name: Vortex manifests
+
+# Recording-shim generator + committed manifests + runtime adapter.
+# Runs whenever the shim, the manifests, or the adapter change (and on
+# workflow changes), so committed manifests can never silently diverge from
+# the pinned Nexus-Mods/vortex-games extensions.
+
+on:
+  pull_request:
+    paths:
+      - 'tools/vortex-shim/**'
+      - 'src/Utils/games/vortex_manifests/**'
+      - 'src/Utils/games/vortex_adapter.py'
+      - 'src/Utils/games/_vortex_adapter_selftest.py'
+      - '.github/workflows/vortex-manifests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/vortex-shim/**'
+      - 'src/Utils/games/vortex_manifests/**'
+      - 'src/Utils/games/vortex_adapter.py'
+      - 'src/Utils/games/_vortex_adapter_selftest.py'
+      - '.github/workflows/vortex-manifests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shim-and-adapter:
+    name: Shim, manifests, adapter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Python test dependencies
+        run: python -m pip install --quiet msgpack jsonschema PyYAML
+
+      - name: Fetch pinned vortex-games extensions
+        run: |
+          PIN=$(python3 -c "import json; print(json.load(open('tools/vortex-shim/vortex-games.pin.json'))['commit'])")
+          echo "PIN=$PIN" >> "$GITHUB_ENV"
+          curl -sL "https://github.com/Nexus-Mods/vortex-games/archive/$PIN.tar.gz" | tar xz -C /tmp
+          test -d "/tmp/vortex-games-$PIN"
+
+      - name: Committed manifests match a fresh recording (--check)
+        run: node tools/vortex-shim/generate.js --source "/tmp/vortex-games-$PIN" --check
+
+      - name: Shim selftest (host-platform independence + arg validation)
+        run: node tools/vortex-shim/shim.selftest.js "/tmp/vortex-games-$PIN"
+
+      - name: Runtime adapter selftest (schema + Bloodlines worked example et al.)
+        run: PYTHONPATH=src python3 -m Utils.games._vortex_adapter_selftest -v
