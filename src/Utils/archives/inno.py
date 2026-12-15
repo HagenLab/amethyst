@@ -87,6 +87,7 @@ class InnoEntry:
     """One file in an Inno installer; ``path`` is ``/``-separated, ``app/`` stripped."""
     path: str
     size: int | None = None
+    overwritten: bool = False
 
 
 def strip_app_prefix(entry: str) -> str:
@@ -96,14 +97,27 @@ def strip_app_prefix(entry: str) -> str:
     return entry
 
 
-def _run_list(path: Path, tool: str, cancel=None) -> list[str]:
+_LIST_ENTRY_RE = re.compile(r'^\s*-\s+"')
+# innoextract 1.9 prints every destination sharing one data location on a
+# single line (` - "a" [en], "b" (12 B)`); Windows paths cannot contain `"`.
+_LIST_PATH_RE = re.compile(r'"([^"]+)"')
+_OVERWRITTEN_RE = re.compile(r"(?:^|\s)-\s+overwritten(?:\s|$)")
+
+
+def _run_list(path: Path, tool: str, cancel=None) -> list[InnoEntry]:
     if cancel is not None and cancel.is_set():
         raise InterruptedError("Inno Setup inspection cancelled")
+    # Use non-silent `--list` (default `--collisions=overwrite`): innoextract
+    # 1.9's `--silent --list` prints a colliding destination only once (omitting
+    # `(size) - overwritten`), while `--silent --list --collisions=rename-all`
+    # makes collision-generated suffixes indistinguishable from literal shipped
+    # names like `config.ini#basic`. Non-silent `--list` prints each entry's
+    # original destination path and marks overwritten collisions.
     try:
         result = subprocess.run(
-            [tool, "--silent", "--list", "--", str(path)],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
-            check=False,
+            [tool, "--list", "--", str(path)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            errors="replace", timeout=300, check=False,
         )
     except OSError as exc:
         raise InnoSetupError(f"innoextract failed to list {path.name}: {exc}") from exc
@@ -112,16 +126,30 @@ def _run_list(path: Path, tool: str, cancel=None) -> list[str]:
     if result.returncode:
         detail = (result.stderr or result.stdout).strip()[-500:]
         raise InnoSetupError(f"innoextract could not list {path.name}: {detail}")
-    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    entries: list[InnoEntry] = []
+    for line in result.stdout.splitlines():
+        if not _LIST_ENTRY_RE.match(line):
+            continue
+        raw_paths = _LIST_PATH_RE.findall(line)
+        # `- overwritten` is only printed on single-destination collision
+        # lines, after the closing quote.
+        tail = line[line.rfind('"') + 1:]
+        overwritten = bool(_OVERWRITTEN_RE.search(tail))
+        for raw_path in raw_paths:
+            if raw_path.endswith(("/", "\\")):
+                continue
+            cleaned = strip_app_prefix(raw_path)
+            if not cleaned:
+                continue
+            entries.append(InnoEntry(cleaned, overwritten=overwritten))
+    return entries
 
 
 def list_entries(path, cancel=None) -> list[InnoEntry]:
-    """List installer entries (machine-readable ``--silent --list`` output)."""
+    """List installer entries with original destinations and overwrite markers."""
     tool = find_innoextract()
     path = Path(path)
-    # --silent --list prints only names (sizes need --list-sizes); a leading
-    # number is part of the filename (e.g. "2 Extras.txt"), not a size.
-    return [InnoEntry(strip_app_prefix(raw)) for raw in _run_list(path, tool, cancel=cancel)]
+    return _run_list(path, tool, cancel=cancel)
 
 
 _SUFFIX_TAIL_RE = re.compile(r"(?:#([^#@$]+)|@([^#@$]+)|\$(\d+))$")
@@ -144,6 +172,14 @@ def _parse_variant_segment(segment: str):
     while plain:
         match = _SUFFIX_TAIL_RE.search(plain)
         if not match:
+            break
+        if "." in match.group(0):
+            # The "suffix" crosses into the filename's own extension
+            # (``icon@1x.png`` parses as ``@1x.png``): we reached the literal
+            # filename boundary (component/language tokens never contain a
+            # dot). Stop here so any rename-all suffixes already parsed after
+            # it (e.g. ``icon@1x.png#basic``) are preserved, while an
+            # unsuffixed ``icon@1x.png`` stays unsuffixed.
             break
         saw_suffix = True
         if match.group(1) is not None and component is None:
@@ -207,24 +243,37 @@ class InnoInfo:
 
 
 def colliding_paths(entries) -> set[str]:
-    """Plain destination paths that appear more than once in a file list."""
-    seen: set[str] = set()
-    dupes: set[str] = set()
+    """Plain destination paths shipped more than once by an installer.
+
+    Uses the original destination paths and ``- overwritten`` markers from
+    non-silent ``innoextract --list``, so literal shipped filenames ending in
+    ``#component``, ``@lang``, or ``$n`` are never mistaken for collisions."""
+    counts: dict[str, int] = {}
+    overwritten: set[str] = set()
     for entry in entries:
-        name = entry.path if isinstance(entry, InnoEntry) else str(entry)
-        if name in seen:
-            dupes.add(name)
-        seen.add(name)
-    return dupes
+        if isinstance(entry, InnoEntry):
+            name = entry.path
+            if entry.overwritten:
+                overwritten.add(name)
+        else:
+            name = str(entry)
+        counts[name] = counts.get(name, 0) + 1
+    return {name for name, count in counts.items() if count > 1} | overwritten
 
 
-def detect_variants(extract_dir: Path, colliding: set[str] | None = None) -> InnoInfo:
+def detect_variants(
+    extract_dir: Path,
+    colliding: set[str] | None = None,
+    shipped: set[str] | None = None,
+) -> InnoInfo:
     """Group rename-all variant files in *extract_dir* by their plain path.
 
     Only the final path segment is parsed for innoextract suffixes, and
     only plain paths in *colliding* (duplicate destinations from the
     installer's own ``--list`` output) are grouped — a shipped asset such
-    as ``icon@1x.png`` is never mistaken for a variant. Under
+    as ``icon@1x.png`` or ``config.ini#basic`` is never mistaken for a
+    variant. Any literal path in *shipped* is also left untouched even if
+    its plain prefix had a separate collision. Under
     ``--collisions=rename-all`` an unfiltered base entry may extract
     unsuffixed, as ``foo.dat$0``, or with a ``#basic`` suffix beside a
     ``foo.dat#plus`` override; the unsuffixed/``$N``-only member is labeled
@@ -234,6 +283,8 @@ def detect_variants(extract_dir: Path, colliding: set[str] | None = None) -> Inn
     unsuffixed: set[str] = set()
     for path in sorted(p for p in extract_dir.rglob("*") if p.is_file()):
         rel = path.relative_to(extract_dir).as_posix()
+        if shipped is not None and rel in shipped:
+            continue  # literal non-colliding shipped path
         plain_name, key, index = _parse_variant_segment(path.name)
         parent = rel[: len(rel) - len(path.name)]
         plain_rel = parent + plain_name
