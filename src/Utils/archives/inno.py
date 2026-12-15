@@ -99,24 +99,40 @@ def strip_app_prefix(entry: str) -> str:
 def _run_list(path: Path, tool: str, cancel=None) -> list[str]:
     if cancel is not None and cancel.is_set():
         raise InterruptedError("Inno Setup inspection cancelled")
-    try:
-        result = subprocess.run(
-            [tool, "--silent", "--list", "--", str(path)],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
-            check=False,
-        )
-    except OSError as exc:
-        raise InnoSetupError(f"innoextract failed to list {path.name}: {exc}") from exc
-    if cancel is not None and cancel.is_set():
-        raise InterruptedError("Inno Setup inspection cancelled")
-    if result.returncode:
-        detail = (result.stderr or result.stdout).strip()[-500:]
+    # List with the same --collisions=rename-all extraction uses (#9): with
+    # innoextract 1.9 a plain `--silent --list` prints a colliding destination
+    # only once ("(265 B) - overwritten" is not in silent output), so duplicate
+    # detection sees nothing; the rename-all listing prints every variant
+    # (`user.cfg#basic`, `user.cfg#plus`). Fall back to the plain listing for
+    # tools too old to accept --collisions (colliding_paths also handles the
+    # plain-duplicate shape such a listing produces).
+    attempts = (
+        [tool, "--silent", "--list", "--collisions=rename-all", "--", str(path)],
+        [tool, "--silent", "--list", "--", str(path)],
+    )
+    result = None
+    for cmd in attempts:
+        try:
+            result = subprocess.run(
+                cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                timeout=300, check=False,
+            )
+        except OSError as exc:
+            raise InnoSetupError(f"innoextract failed to list {path.name}: {exc}") from exc
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("Inno Setup inspection cancelled")
+        if not result.returncode:
+            break
+    if result is None or result.returncode:
+        detail = ((result.stderr or result.stdout) if result else "").strip()[-500:]
         raise InnoSetupError(f"innoextract could not list {path.name}: {detail}")
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
 
 def list_entries(path, cancel=None) -> list[InnoEntry]:
-    """List installer entries (machine-readable ``--silent --list`` output)."""
+    """List installer entries (machine-readable ``--silent --list`` output,
+    with ``--collisions=rename-all`` so colliding destinations appear once
+    per variant, suffixed — see :func:`colliding_paths`)."""
     tool = find_innoextract()
     path = Path(path)
     # --silent --list prints only names (sizes need --list-sizes); a leading
@@ -145,6 +161,12 @@ def _parse_variant_segment(segment: str):
         match = _SUFFIX_TAIL_RE.search(plain)
         if not match:
             break
+        if "." in match.group(0):
+            # The "suffix" crosses into the filename's own extension
+            # (``icon@1x.png`` parses as ``@1x.png``): a shipped literal name,
+            # not an innoextract suffix (component/language tokens never
+            # contain a dot). Treat the whole segment as unsuffixed.
+            return segment, None, None
         saw_suffix = True
         if match.group(1) is not None and component is None:
             component = match.group(1)
@@ -206,16 +228,31 @@ class InnoInfo:
         return names[0] if names else ""
 
 
+def _plain_path(name: str) -> tuple[str, str | None]:
+    """(plain destination, variant key) for a listed/extracted relative path."""
+    parent, sep, segment = name.rpartition("/")
+    plain_segment, key, _index = _parse_variant_segment(segment)
+    return (parent + sep + plain_segment if sep else plain_segment), key
+
+
 def colliding_paths(entries) -> set[str]:
-    """Plain destination paths that appear more than once in a file list."""
-    seen: set[str] = set()
-    dupes: set[str] = set()
+    """Plain destination paths shipped more than once by an installer.
+
+    Handles both listing shapes: plain duplicate lines (older innoextract,
+    ``--list`` where the second copy is marked overwritten) and rename-all
+    listings (innoextract 1.9: each variant printed once with its
+    ``#component``/``$n`` suffix, so no plain duplicates exist at all — the
+    plain path of any suffixed entry is colliding). A shipped name such as
+    ``icon@1x.png`` is not a trailing suffix, so it never counts here."""
+    counts: dict[str, int] = {}
+    suffixed: set[str] = set()
     for entry in entries:
         name = entry.path if isinstance(entry, InnoEntry) else str(entry)
-        if name in seen:
-            dupes.add(name)
-        seen.add(name)
-    return dupes
+        plain, key = _plain_path(name)
+        counts[plain] = counts.get(plain, 0) + 1
+        if key is not None:
+            suffixed.add(plain)
+    return {plain for plain, count in counts.items() if count > 1} | suffixed
 
 
 def detect_variants(extract_dir: Path, colliding: set[str] | None = None) -> InnoInfo:

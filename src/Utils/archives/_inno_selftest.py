@@ -44,10 +44,19 @@ if "--list" in args:
     print(r"app\Unofficial_Patch\shaders\psh\water.vcs")
     print(r"app\Vampire.exe")
     print(r"app\Version.inf")
-    print(r"app\Unofficial_Patch\bin\variants.dat")
-    print(r"app\Unofficial_Patch\bin\variants.dat")
-    print(r"app\Unofficial_Patch\bin\combined.dat")
-    print(r"app\Unofficial_Patch\bin\combined.dat")
+    if "--collisions=rename-all" in args:
+        # innoextract 1.9 shape (#9): a colliding destination is printed once
+        # per variant, suffixed; there are NO plain duplicate lines.
+        print(r"app\Unofficial_Patch\bin\variants.dat$0")
+        print(r"app\Unofficial_Patch\bin\variants.dat#plus")
+        print(r"app\Unofficial_Patch\bin\combined.dat")
+        print(r"app\Unofficial_Patch\bin\combined.dat#plus$0")
+    else:
+        # Pre-rename-all listing shape: plain duplicates.
+        print(r"app\Unofficial_Patch\bin\variants.dat")
+        print(r"app\Unofficial_Patch\bin\variants.dat")
+        print(r"app\Unofficial_Patch\bin\combined.dat")
+        print(r"app\Unofficial_Patch\bin\combined.dat")
     print(r"app\2 Extras.txt")
     sys.exit(0)
 
@@ -126,6 +135,22 @@ class InnoSelfTest(unittest.TestCase):
         colliding = inno.colliding_paths(entries)
         self.assertEqual(colliding, {
             "Unofficial_Patch/bin/variants.dat", "Unofficial_Patch/bin/combined.dat"})
+
+    def test_colliding_paths_covers_both_listing_shapes(self):
+        # Plain-duplicate shape (older innoextract --list).
+        plain_dupes = [inno.InnoEntry("a/variants.dat"), inno.InnoEntry("a/variants.dat"),
+                       inno.InnoEntry("a/only.dat")]
+        self.assertEqual(inno.colliding_paths(plain_dupes), {"a/variants.dat"})
+        # Rename-all shape (innoextract 1.9, #9): suffixed once per variant,
+        # no plain duplicates; suffixed entries mark their plain path.
+        renamed = [inno.InnoEntry("a/user.cfg#basic"), inno.InnoEntry("a/user.cfg#plus"),
+                   inno.InnoEntry("a/variants.dat$0"), inno.InnoEntry("a/combined.dat"),
+                   inno.InnoEntry("a/combined.dat#plus$0"), inno.InnoEntry("a/only.dat")]
+        self.assertEqual(inno.colliding_paths(renamed),
+                         {"a/user.cfg", "a/variants.dat", "a/combined.dat"})
+        # A shipped @-mid-name asset is not a variant suffix.
+        shipped = [inno.InnoEntry("a/icon@1x.png"), inno.InnoEntry("a/icon@2x.png")]
+        self.assertEqual(inno.colliding_paths(shipped), set())
 
     def test_non_pe_exe_is_not_inno(self):
         plain = Path(self.tmp.name) / "plain.exe"
