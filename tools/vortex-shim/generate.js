@@ -7,7 +7,14 @@
  *
  * Usage:
  *   node tools/vortex-shim/generate.js --source <vortex-games-dir> [--check]
- *        [--only <substring>] [--out <dir>] [--pin <commit-sha>]
+ *        [--community-source <dir>] [--only <substring>] [--out <dir>]
+ *        [--pin <commit-sha>]
+ *
+ * `--community-source` points at a directory holding the `game-*` dirs
+ * listed in community-extensions.pin.json (Nexus community extensions that
+ * are not in vortex-games, e.g. ChemBoy1's game-deusex), fetched file by
+ * file at that pin's commit. It is required for a full (unfiltered) run so
+ * the index and the stale-manifest check always cover every pinned game.
  *
  * `--check` regenerates in memory and diffs against the committed manifests
  * (exit 1 on drift) — this is what CI runs so committed manifests can never
@@ -28,6 +35,7 @@ const { spawnSync } = require('child_process');
 const repoRoot = path.resolve(__dirname, '..', '..');
 const defaultOut = path.join(repoRoot, 'src', 'Utils', 'games', 'vortex_manifests');
 const pinPath = path.join(__dirname, 'vortex-games.pin.json');
+const communityPinPath = path.join(__dirname, 'community-extensions.pin.json');
 const CHILD_TIMEOUT_MS = 30000;
 
 const ATTRIBUTION = {
@@ -39,8 +47,16 @@ const ATTRIBUTION = {
     'extension code; this manifest keeps that attribution. See LICENSE.',
 };
 
+function communityAttribution(pin) {
+  return {
+    license: 'GPL-3.0-only',
+    copyright: `${pin.copyright} (Nexus community Vortex extension)`,
+    notice: ATTRIBUTION.notice,
+  };
+}
+
 function parseArgs(argv) {
-  const args = { check: false, only: null, source: null, out: defaultOut, pin: null };
+  const args = { check: false, only: null, source: null, community: null, out: defaultOut, pin: null };
   // Values may be given as `--flag value` or `--flag=value`. The = form is
   // the unambiguous way to pass a value that itself starts with `--`
   // (e.g. `--only=--foo`); an empty value is always rejected (an empty
@@ -67,6 +83,7 @@ function parseArgs(argv) {
       args.check = true;
     }
     else if (flag === '--source') args.source = operand();
+    else if (flag === '--community-source') args.community = operand();
     else if (flag === '--out') args.out = operand();
     else if (flag === '--only') args.only = operand();
     else if (flag === '--pin') {
@@ -100,21 +117,45 @@ function main() {
   try {
     args = parseArgs(process.argv.slice(2));
   } catch (e) {
-    process.stderr.write(`generate.js: ${e.message}\nusage: generate.js --source <vortex-games-dir> [--check] [--only <substring>] [--out <dir>] [--pin <40-char sha>] (values may use --flag=value form)\n`);
+    process.stderr.write(`generate.js: ${e.message}\nusage: generate.js --source <vortex-games-dir> [--check] [--community-source <dir>] [--only <substring>] [--out <dir>] [--pin <40-char sha>] (values may use --flag=value form)\n`);
     process.exit(2);
   }
   if (!args.source) { process.stderr.write('generate.js: --source <vortex-games-dir> is required\n'); process.exit(2); }
   const pin = JSON.parse(fs.readFileSync(pinPath, 'utf8'));
   const commit = args.pin || pin.commit;
-  const dirs = fs.readdirSync(args.source)
+  const communityPin = JSON.parse(fs.readFileSync(communityPinPath, 'utf8'));
+  const communityDirs = (communityPin.extensions || []).map((e) => e.dir);
+  if (communityDirs.length && !args.community && !args.only) {
+    process.stderr.write(`generate.js: --community-source <dir> is required for a full run (${communityPin.repo}@${communityPin.commit}: ${communityDirs.join(', ')})\n`);
+    process.exit(2);
+  }
+  // [extension dir, source root, pin metadata]
+  const jobs = fs.readdirSync(args.source)
     .filter((d) => d.startsWith('game-') && fs.existsSync(path.join(args.source, d, 'index.js')))
-    .sort()
-    .filter((d) => !args.only || d.includes(args.only));
+    .map((d) => [d, args.source, { repo: pin.repo, commit, attribution: ATTRIBUTION }]);
+  if (args.community) {
+    const communityMeta = {
+      repo: communityPin.repo, commit: communityPin.commit, attribution: communityAttribution(communityPin),
+    };
+    for (const d of communityDirs) {
+      if (!fs.existsSync(path.join(args.community, d, 'index.js'))) {
+        process.stderr.write(`generate.js: ${d}/index.js missing under --community-source ${args.community}\n`);
+        process.exit(2);
+      }
+      if (jobs.some(([existing]) => existing === d)) {
+        process.stderr.write(`generate.js: ${d} is in both vortex-games and the community pin; drop it from community-extensions.pin.json\n`);
+        process.exit(2);
+      }
+      jobs.push([d, args.community, communityMeta]);
+    }
+  }
+  jobs.sort((a, b) => a[0].localeCompare(b[0]));
+  const selected = jobs.filter(([d]) => !args.only || d.includes(args.only));
 
   const generated = new Map(); // gameId or dir -> manifest object
   const indexEntries = [];
-  for (const dir of dirs) {
-    const extDir = path.join(args.source, dir);
+  for (const [dir, root, meta] of selected) {
+    const extDir = path.join(root, dir);
     let info = null;
     try { info = JSON.parse(fs.readFileSync(path.join(extDir, 'info.json'), 'utf8')); } catch { info = null; }
     const rec = runOne(extDir);
@@ -122,15 +163,15 @@ function main() {
     const manifest = {
       schema_version: 1,
       source: {
-        repo: pin.repo,
-        commit,
+        repo: meta.repo,
+        commit: meta.commit,
         extension_dir: dir,
         extension_file: 'index.js',
         info_name: info && info.name ? info.name : null,
         info_version: info && info.version ? info.version : null,
         info_author: info && info.author ? info.author : null,
       },
-      attribution: ATTRIBUTION,
+      attribution: meta.attribution,
       status: rec.status || 'failed',
       errors: rec.errors || [],
       game: rec.game || null,
@@ -150,6 +191,7 @@ function main() {
     indexEntries.push({
       game_id: gameId,
       extension_dir: dir,
+      ...(meta.repo !== pin.repo ? { source_repo: meta.repo } : {}),
       file: fileName,
       status: manifest.status,
       name: manifest.game ? manifest.game.name : null,
@@ -166,6 +208,9 @@ function main() {
     schema_version: 1,
     generated_by: 'tools/vortex-shim/generate.js (recording Vortex-API shim, Node)',
     source: { repo: pin.repo, commit, license: 'GPL-3.0-only' },
+    community_sources: communityDirs.length
+      ? [{ repo: communityPin.repo, commit: communityPin.commit, license: 'GPL-3.0-only', extension_dirs: communityDirs }]
+      : [],
     attribution: ATTRIBUTION.notice,
     game_count: indexEntries.length,
     games: indexEntries,
@@ -197,7 +242,7 @@ function main() {
       }
     }
     if (drift) { process.stderr.write(`generate.js --check: ${drift} drifted file(s)\n`); process.exit(1); }
-    process.stderr.write(`generate.js --check: ${generated.size} manifests in sync with ${commit}\n`);
+    process.stderr.write(`generate.js --check: ${generated.size} manifests in sync with ${commit}${args.community ? ` + ${communityPin.repo}@${communityPin.commit}` : ''}\n`);
     return;
   }
 

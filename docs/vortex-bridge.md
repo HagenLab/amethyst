@@ -12,8 +12,8 @@ generic Amethyst custom-game definition (`games.custom.save.plan/start`).
 
 | Piece | Location |
 | --- | --- |
-| Recording shim + generator (Node ≥18, no deps) | `tools/vortex-shim/` (`shim.js`, `generate.js` — also its own `--run-one` child entry point — `schema.json`, `vortex-games.pin.json`) |
-| Committed manifests (85 games + `index.json`) | `src/Utils/games/vortex_manifests/` |
+| Recording shim + generator (Node ≥18, no deps) | `tools/vortex-shim/` (`shim.js`, `generate.js` — also its own `--run-one` child entry point — `schema.json`, `vortex-games.pin.json`, `community-extensions.pin.json`) |
+| Committed manifests (86 games + `index.json`) | `src/Utils/games/vortex_manifests/` |
 | Runtime adapter | `src/Utils/games/vortex_adapter.py` |
 | Adapter selftest | `src/Utils/games/_vortex_adapter_selftest.py` |
 | CI | `.github/workflows/vortex-manifests.yml` |
@@ -30,9 +30,12 @@ opaque is recorded in the manifest's `bespoke` list, never translated.
 ## Coverage at the pinned upstream commit
 
 `vortex-games.pin.json` pins `18bbee9b…` (2026-01-21). All **85** `game-*`
-extensions record successfully (none `failed`); the adapter then produces a
-validated generic custom definition for **60** games. The other 25 are
-flagged, not guessed:
+extensions record successfully (none `failed`). `community-extensions.pin.json`
+adds Nexus community extensions that Vortex supports but vortex-games does
+not ship — currently ChemBoy1's GPL-3 `game-deusex`
+(`ChemGuy1611/ChemBoy1-Vortex-Games@4344eeca…`, Nexus site mod 1462) — for
+**86** manifests. The adapter then produces a validated generic custom
+definition for **61** games. The other 25 are flagged, not guessed:
 
 - **16 games — `query_mod_path_bespoke`**: `queryModPath()` points at a
   Documents/app-data folder outside the game dir (Baldur's Gate 3, TESO,
@@ -104,19 +107,58 @@ exposed as `inno_selected` choices with a deterministic default, and a
 missing `innoextract` is a clear error. GPD test steps for both pieces are
 in the issue #5 PR description.
 
+## Deus Ex worked example (community extension + bespoke installer port)
+
+Deus Ex (Steam 6910, GOG 1207658995) is not in vortex-games; Vortex supports
+it through ChemBoy1's community extension. The shim records it like any
+other (a `string-template` stub was added for this extension family), and
+`definition_for_game("deusex")` yields `game_id deusex`,
+`exe_name System/DeusEx.exe`, `deploy_type root`, `steam_id 6910`,
+`nexus_game_domain deusex` (nexusmods.com/deusex, `nexusGameId` 246 in the
+extension's `info.json`).
+
+The extension's four `registerInstaller()` entries are opaque JS, so the
+adapter's Deus Ex handler ports them (GPL-3, attributed) onto Amethyst
+install-time structure rules, in Vortex priority order:
+
+| Vortex installer (priority) | Vortex behaviour | Amethyst definition |
+| --- | --- | --- |
+| `deusex-mod` (25) | `Community Update` folder anywhere: drop parents, game root | `mod_required_top_level_folders` + `mod_auto_strip_until_required` |
+| `deusex-root` (27) | `System`/`Maps`/`Textures`/`Sounds`/`Music`/`Save`/`GOTY_1` anywhere: drop parents, game root | same; install rule `deusex-game-folders` claims them in place with canonical casing |
+| `deusex-launcher` (29) | `deusex.exe` (Kentie's Deus Exe: `deusex.exe` + `DeusExe.u`): its folder's files → `System/` | `mod_required_file_types` auto-strip + install rule `deusex-binaries` (loose-only, `include_siblings`) → `System/` |
+| `deusex-binaries` (49) | `*.exe/.dll/.asi/.addon64`, `engine.dll`, `d3d9.dll`, `deusexechelonrenderer.dll`, `rtx.conf`: its folder's files → `System/` | same rule |
+| fallback | Vortex default installer, as-is to the game root | `mod_install_as_is_if_no_match` (no prefix prompt) |
+
+Not ported, deliberately: `setup()`'s automatic download of Deus Exe from
+kentie.net (not a Nexus file; on Proton it is optional — install the zip as
+a normal mod and it routes to `System/`), the ModDB browser page, and the
+Windows Documents config/save shortcuts. One known divergence: a loose
+binary next to game folders (`System/…` + `d3d9.dll`) lands in `System/`
+here, where Vortex's root installer would leave it at the game root; Deus
+Ex loads binaries only from `System/`, so this is the working placement.
+
 ## Regenerate / CI
 
 ```sh
 PIN=$(python3 -c "import json;print(json.load(open('tools/vortex-shim/vortex-games.pin.json'))['commit'])")
 curl -sL "https://github.com/Nexus-Mods/vortex-games/archive/$PIN.tar.gz" | tar xz -C /tmp
-node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN          # rewrite manifests
-node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN --check  # CI mode: diff vs committed
+# Community extensions: only the pinned files, at the pinned commit.
+CPIN=tools/vortex-shim/community-extensions.pin.json
+jq -r '.extensions[] | .dir as $d | .files[] | "\($d)/\(.)"' "$CPIN" | while IFS= read -r f; do
+  mkdir -p "/tmp/vortex-community/$(dirname "$f")"
+  curl -fsSL "https://raw.githubusercontent.com/$(jq -r .repo "$CPIN")/$(jq -r .commit "$CPIN")/$f" -o "/tmp/vortex-community/$f"
+done
+node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN --community-source /tmp/vortex-community          # rewrite manifests
+node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN --community-source /tmp/vortex-community --check  # CI mode
 PYTHONPATH=src python3 -m Utils.games._vortex_adapter_selftest  # includes schema.json validation
 ```
 
-CI (`.github/workflows/vortex-manifests.yml`) runs the check + schema +
-selftest on any shim/manifest/adapter change. Bump the pin deliberately:
-edit `vortex-games.pin.json`, regenerate, review the diff, commit together.
+A full (unfiltered) run requires `--community-source`, so the index and the
+stale-manifest check always cover every pinned game. CI
+(`.github/workflows/vortex-manifests.yml`) runs the check + schema +
+selftest on any shim/manifest/adapter change. Bump pins deliberately:
+edit `vortex-games.pin.json` or `community-extensions.pin.json`,
+regenerate, review the diff, commit together.
 
 ## GPD test steps (exact)
 
@@ -260,3 +302,48 @@ Remastered mods. As an adapter sanity check only, also run
 `definition_for_game("oblivion")` locally and confirm it yields the classic
 game (`oblivion.exe`, `Data`, Steam `22330`) — do not save it over the
 Remastered handler.
+
+### 4. Deus Ex — define from the community manifest, install, deploy
+
+Prereqs: Deus Ex GOTY (Steam 6910) installed and launched once under
+Proton; §0 AppImage updated after this merge; the Option B checkout updated
+(`git -C ~/.local/share/amethyst pull`).
+
+```sh
+cd ~/.local/share/amethyst
+PYTHONPATH=src .venv/bin/python -c "
+import json; from Utils.games.vortex_adapter import definition_for_game
+d = definition_for_game('deusex')
+print(json.dumps({'definition': d['definition'], 'warnings': d['warnings']}))" > /tmp/deusex-definition.json
+```
+
+Then over `~/Applications/AmethystModManager-x86_64.AppImage headless --stdio`
+(same handshake as §1; poll `.start` jobs with `jobs.get`):
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"games.custom.validate","params":{"definition":<definition from /tmp/deusex-definition.json>}}
+{"jsonrpc":"2.0","id":3,"method":"games.custom.save.plan","params":{"definition":<same definition>}}
+{"jsonrpc":"2.0","id":4,"method":"games.custom.save.start","params":{"definition":<same definition>,"revision":"<revision from id 3>","confirm":true}}
+{"jsonrpc":"2.0","id":5,"method":"games.configure.start","params":{"game":"deusex","game_path":"<Steam library>/steamapps/common/Deus Ex","deploy_mode":"symlink"}}
+{"jsonrpc":"2.0","id":6,"method":"nexus.mods.search.start","params":{"game":"deusex","mode":"browse","sort":"downloads","limit":10}}
+{"jsonrpc":"2.0","id":7,"method":"nexus.download.start","params":{"game":"deusex","mod_id":<id from search>,"file_id":<main file id from nexus.mods.files.start>}}
+{"jsonrpc":"2.0","id":8,"method":"downloads.install.start","params":{"game":"deusex","profile":"default","archive_id":"<id from downloads.list>","installer_policy":"defaults"}}
+{"jsonrpc":"2.0","id":9,"method":"mods.files.get.start","params":{"game":"deusex","profile":"default","mod":"<mod name from mods.list>"}}
+{"jsonrpc":"2.0","id":10,"method":"deploy.start","params":{"game":"deusex","profile":"default"}}
+{"jsonrpc":"2.0","id":11,"method":"restore.start","params":{"game":"deusex","profile":"default"}}
+```
+
+Pass criteria: validate returns `exe_name System/DeusEx.exe`,
+`deploy_type root`, `nexus_game_domain deusex` and the two
+`custom_install_rules` (`deusex-game-folders`, `deusex-binaries`); the save
+job succeeds and `games.list {"configured_only":false}` lists `deusex`;
+configure accepts the Steam folder (it finds `System/DeusEx.exe`); browse
+returns Deus Ex mods. Pick one mod whose archive has a `System/` (or
+`Maps/`/`Textures/`) folder, ideally under a wrapper folder, and one
+renderer/DLL mod (loose `*.dll`, e.g. a D3D10/D3D11 or DXVK-style
+renderer). For each, `mods.files.get` shows staged paths starting at
+`System/`, `Maps/`, … (wrapper stripped, canonical casing) and the DLL mod
+entirely under `System/`; nothing is nested as `System/System/`; no prefix
+prompt appeared. After `deploy.start`, the files exist under
+`<game>/System/…` (symlinks) and Deus Ex still launches from Steam Game
+Mode. `restore.start` removes them and leaves the vanilla `System/` intact.

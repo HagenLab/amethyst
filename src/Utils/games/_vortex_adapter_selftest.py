@@ -140,10 +140,130 @@ class VortexAdapterSelfTest(unittest.TestCase):
             (staging / "unofficial_patch" / "x.dll").write_text("x")
             self.assertTrue(condition_present(loader, root / "missing", root / "staging"))
 
+    # --- Deus Ex: community extension game-deusex + bespoke installer port --
+
+    def test_deusex_definition_from_community_manifest(self):
+        manifest = load_manifest("deusex")
+        pin_path = Path(__file__).resolve().parents[3] / "tools" / "vortex-shim" / "community-extensions.pin.json"
+        if pin_path.is_file():
+            pin = json.loads(pin_path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["source"]["repo"], pin["repo"])
+            self.assertEqual(manifest["source"]["commit"], pin["commit"])
+        self.assertEqual(manifest["source"]["extension_dir"], "game-deusex")
+        self.assertIn("ChemBoy1", manifest["attribution"]["copyright"])
+        self.assertTrue(manifest["attribution"]["license"].startswith("GPL-3"))
+
+        result = definition_for_game("deusex")
+        defn = result["definition"]
+        self.assertEqual(defn["game_id"], "deusex")
+        self.assertEqual(defn["name"], "Deus Ex")
+        self.assertEqual(defn["exe_name"], "System/DeusEx.exe")
+        self.assertEqual(defn["deploy_type"], "root")
+        self.assertEqual(defn["steam_id"], "6910")
+        self.assertEqual(defn["nexus_game_domain"], "deusex")
+        self.assertFalse(any(w.startswith("nexus_domain_assumed") for w in result["warnings"]))
+        self.assertEqual(defn["vortex_mod_types"], {
+            "deusex-launcher": {"dest": "System"},
+            "deusex-mod": {"dest": ""},
+            "deusex-root": {"dest": ""},
+            "deusex-binaries": {"dest": "System"},
+        })
+        self.assertTrue(defn["mod_install_as_is_if_no_match"])
+        self.assertEqual([r["rule_id"] for r in defn["custom_install_rules"]],
+                         ["deusex-game-folders", "deusex-binaries"])
+        # The extension's setup() (Deus Exe auto-download) stays flagged.
+        self.assertIn("setup", {item["kind"] for item in result["bespoke"]})
+
+    def _deusex_stage(self, files):
+        """Run the real non-FOMOD staging pipeline for a Deus Ex archive."""
+        from unittest import mock
+        from Games.Custom.custom_game import make_custom_game
+        from Utils.mods.install import stage_file_list
+        game = make_custom_game(definition_for_game("deusex")["definition"])
+        with tempfile.TemporaryDirectory() as tmp:
+            extract = Path(tmp) / "extract"
+            for rel in files:
+                target = extract / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("x")
+            # Keep any user install_rules.json overrides out of the test.
+            with mock.patch("Utils.games.install_rules._path",
+                            return_value=Path(tmp) / "no-overrides.json"):
+                staged = stage_file_list(game, str(extract), mod_name="Test Mod")
+        self.assertIsNotNone(staged)
+        return {src.replace("\\", "/"): dst.replace("\\", "/") for src, dst, _ in staged}
+
+    def test_deusex_launcher_layout_goes_to_system(self):
+        # Kentie's DeusExe-v8.1.zip: loose deusex.exe + DeusExe.u
+        # (Vortex deusex-launcher: its folder's files -> System/).
+        got = self._deusex_stage(["deusex.exe", "DeusExe.u"])
+        self.assertEqual(got, {"deusex.exe": "System/deusex.exe",
+                               "DeusExe.u": "System/DeusExe.u"})
+        wrapped = self._deusex_stage(["DeusExe-v8.1/deusex.exe", "DeusExe-v8.1/DeusExe.u"])
+        self.assertEqual(sorted(wrapped.values()), ["System/DeusExe.u", "System/deusex.exe"])
+
+    def test_deusex_renderer_binaries_drag_their_folder_into_system(self):
+        # Vortex deusex-binaries: files beside the matched binary keep their
+        # path relative to it, under System/.
+        got = self._deusex_stage([
+            "D3D10Drv/D3D10Drv.dll", "D3D10Drv/D3D10Drv.int",
+            "D3D10Drv/shaders/complexsurface.fx",
+        ])
+        self.assertEqual(got["D3D10Drv/D3D10Drv.dll"], "System/D3D10Drv.dll")
+        self.assertEqual(got["D3D10Drv/D3D10Drv.int"], "System/D3D10Drv.int")
+        self.assertEqual(got["D3D10Drv/shaders/complexsurface.fx"],
+                         "System/shaders/complexsurface.fx")
+        # rtx.conf is one of the extension's named binary files.
+        got = self._deusex_stage(["d3d9.dll", "rtx.conf"])
+        self.assertEqual(got, {"d3d9.dll": "System/d3d9.dll", "rtx.conf": "System/rtx.conf"})
+
+    def test_deusex_game_root_folders_strip_wrappers(self):
+        # Vortex deusex-root: parents above System/Maps/Textures/... dropped.
+        got = self._deusex_stage([
+            "GMDX v10/System/GMDX.u", "GMDX v10/Maps/01_NYC_UNATCOIsland.dx",
+            "GMDX v10/Textures/GMDXUI.utx", "GMDX v10/Music/Title.umx",
+        ])
+        self.assertEqual(got["GMDX v10/System/GMDX.u"], "System/GMDX.u")
+        self.assertEqual(got["GMDX v10/Maps/01_NYC_UNATCOIsland.dx"], "Maps/01_NYC_UNATCOIsland.dx")
+        self.assertEqual(got["GMDX v10/Textures/GMDXUI.utx"], "Textures/GMDXUI.utx")
+        self.assertEqual(got["GMDX v10/Music/Title.umx"], "Music/Title.umx")
+        # Lowercase archive folders deploy under the game's own casing on a
+        # case-sensitive filesystem (no parallel system/ next to System/).
+        got = self._deusex_stage(["system/Foo.u", "textures/Foo.utx"])
+        self.assertEqual(got, {"system/Foo.u": "System/Foo.u",
+                               "textures/Foo.utx": "Textures/Foo.utx"})
+
+    def test_deusex_root_folders_win_over_binaries(self):
+        # deusex-root (27) outranks deusex-binaries (49): System/*.dll stays
+        # in System/, never System/System/.
+        got = self._deusex_stage(["Mod/System/Render.dll", "Mod/System/Mod.u", "Mod/Maps/M.dx"])
+        self.assertEqual(got["Mod/System/Render.dll"], "System/Render.dll")
+        self.assertEqual(got["Mod/System/Mod.u"], "System/Mod.u")
+        self.assertEqual(got["Mod/Maps/M.dx"], "Maps/M.dx")
+
+    def test_deusex_community_update_keeps_its_folder(self):
+        # Vortex deusex-mod (25): strip to the "Community Update" folder and
+        # keep it, even though it contains a System/ folder of its own.
+        got = self._deusex_stage([
+            "DXCU/Community Update/System/Deus Ex Community Update.exe",
+            "DXCU/Community Update/System/DeusEx.u",
+        ])
+        self.assertEqual(sorted(got.values()), [
+            "Community Update/System/Deus Ex Community Update.exe",
+            "Community Update/System/DeusEx.u",
+        ])
+
+    def test_deusex_unrecognised_layout_installs_as_is(self):
+        # Vortex fallback (default installer): as-is to the game root; no
+        # prefix prompt from the headless install path.
+        got = self._deusex_stage(["Extras/Readme.txt", "Extras/Foo.u"])
+        self.assertEqual(got, {"Extras/Readme.txt": "Extras/Readme.txt",
+                               "Extras/Foo.u": "Extras/Foo.u"})
+
     def test_every_manifest_loads_and_index_matches_files(self):
         index = load_index()
-        self.assertEqual(index["game_count"], 85)
-        self.assertEqual(len(index["games"]), 85)
+        self.assertEqual(index["game_count"], 86)
+        self.assertEqual(len(index["games"]), 86)
         for entry in index["games"]:
             manifest = load_manifest(entry["game_id"])
             self.assertEqual(manifest["source"]["extension_dir"], entry["extension_dir"])
@@ -192,6 +312,7 @@ class VortexAdapterSelfTest(unittest.TestCase):
     def test_adaptable_coverage_is_reported(self):
         ok, skipped = adaptable_game_ids()
         self.assertIn("vampirebloodlines", ok)
+        self.assertIn("deusex", ok)
         self.assertIn("starfield", skipped)
         # Oblivion Remastered has no extension in the pinned vortex-games
         # tree (game-oblivion is the classic, Steam 22330); Amethyst ships a

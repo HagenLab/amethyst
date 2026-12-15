@@ -341,6 +341,13 @@ function makeModuleStubs(rec) {
     'redux-thunk': makePermissive('redux-thunk'),
     'lodash': makePermissive('lodash'),
     'shortid': { generate: () => 'shim-id' },
+    // Community extensions (ChemBoy1's template) resolve mod-type paths as
+    // template('{gamePath}/System', {gamePath, ...}); same semantics as the
+    // npm package: {key} -> value, missing/null -> ''.
+    'string-template': (str, ...rest) => {
+      const vals = rest.length === 1 && rest[0] && typeof rest[0] === 'object' ? rest[0] : rest;
+      return String(str).replace(/\{([0-9a-zA-Z_]+)\}/g, (_m, k) => (vals[k] === undefined || vals[k] === null ? '' : String(vals[k])));
+    },
     'relaxed-json': { parse: (s) => JSON.parse(s) },
     'uuid': { v4: () => '00000000-0000-0000-0000-000000000000', v1: () => '00000000-0000-0000-0000-000000000000' },
     'big.js': makePermissive('big.js'),

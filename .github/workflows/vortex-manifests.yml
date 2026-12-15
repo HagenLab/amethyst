@@ -57,8 +57,23 @@ jobs:
           curl -sL "https://github.com/Nexus-Mods/vortex-games/archive/$PIN.tar.gz" | tar xz -C /tmp
           test -d "/tmp/vortex-games-$PIN"
 
+      # Community extensions (e.g. ChemBoy1's game-deusex) live in a large
+      # repo, so fetch only the pinned files at the pinned commit.
+      - name: Fetch pinned community extensions
+        run: |
+          PIN_FILE=tools/vortex-shim/community-extensions.pin.json
+          REPO=$(jq -r .repo "$PIN_FILE")
+          SHA=$(jq -r .commit "$PIN_FILE")
+          COMMUNITY=/tmp/vortex-community
+          jq -r '.extensions[] | .dir as $d | .files[] | "\($d)/\(.)"' "$PIN_FILE" |
+            while IFS= read -r f; do
+              mkdir -p "$COMMUNITY/$(dirname "$f")"
+              curl -fsSL "https://raw.githubusercontent.com/$REPO/$SHA/$f" -o "$COMMUNITY/$f"
+            done
+          echo "COMMUNITY=$COMMUNITY" >> "$GITHUB_ENV"
+
       - name: Committed manifests match a fresh recording (--check)
-        run: node tools/vortex-shim/generate.js --source "/tmp/vortex-games-$PIN" --check
+        run: node tools/vortex-shim/generate.js --source "/tmp/vortex-games-$PIN" --community-source "$COMMUNITY" --check
 
       - name: Shim selftest (host-platform independence + arg validation)
         run: node tools/vortex-shim/shim.selftest.js "/tmp/vortex-games-$PIN"
