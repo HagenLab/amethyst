@@ -2,8 +2,9 @@
 
 Manifests under ``vortex_manifests/`` are generated at build time by
 ``tools/vortex-shim/generate.js`` (Node, CI) from the pinned
-Nexus-Mods/vortex-games extensions (GPL-3; attribution is carried in every
-manifest). No extension JavaScript is ever evaluated at runtime or on the
+Nexus-Mods/vortex-games extensions plus the pinned Nexus community
+extensions in ``community-extensions.pin.json`` (all GPL-3; attribution is
+carried in every manifest). No extension JavaScript is ever evaluated at runtime or on the
 Steam Deck: this module only reads the committed declarative JSON and maps
 it onto the generic custom-game definition accepted by
 ``games.custom.save.plan/start`` (see ``Utils.games.custom_definitions``).
@@ -227,19 +228,9 @@ def manifest_to_definition(manifest: dict) -> dict:
     if vortex_mod_types:
         definition["vortex_mod_types"] = vortex_mod_types
 
-    if game_id == "vampirebloodlines" and "vtmb-up-modtype" in vortex_mod_types:
-        definition["custom_routing_rules"] = _vtmb_routing_rules()
-        # Root-level archives ship a Vampire/ top folder; stripping it at
-        # install time stages those files for the standard Vampire/ deploy
-        # (correct Core backup / Restore lifecycle) instead of nesting
-        # them under Vampire/Vampire or custom-routing into Vampire/.
-        definition["mod_folder_strip_prefixes"] = ["Vampire"]
-        warnings.append(
-            "vtmb_up_routing: Caine/UP layouts routed via custom_routing_rules "
-            "(conditional on a non-empty Unofficial_Patch in the game folder "
-            "or active staging, reusing the GPL-3 Vortex vtmb-up-modtype "
-            "test() logic)"
-        )
+    handler = _BESPOKE_HANDLERS.get(game_id)
+    if handler is not None:
+        handler(definition, warnings)
 
     for item in bespoke:
         warnings.append(f"bespoke:{item.get('kind')}")
@@ -300,6 +291,89 @@ def _vtmb_routing_rules() -> list[dict]:
          "filenames": ["Vampire.exe", "Vampire.exe.12", "Vampire-loader.txt",
                        "Version.inf"]},
     ]
+
+
+def _vtmb_handler(definition: dict, warnings: list[str]) -> None:
+    if "vtmb-up-modtype" not in definition.get("vortex_mod_types", {}):
+        return
+    definition["custom_routing_rules"] = _vtmb_routing_rules()
+    # Root-level archives ship a Vampire/ top folder; stripping it at
+    # install time stages those files for the standard Vampire/ deploy
+    # (correct Core backup / Restore lifecycle) instead of nesting
+    # them under Vampire/Vampire or custom-routing into Vampire/.
+    definition["mod_folder_strip_prefixes"] = ["Vampire"]
+    warnings.append(
+        "vtmb_up_routing: Caine/UP layouts routed via custom_routing_rules "
+        "(conditional on a non-empty Unofficial_Patch in the game folder "
+        "or active staging, reusing the GPL-3 Vortex vtmb-up-modtype "
+        "test() logic)"
+    )
+
+
+# --- Deus Ex (deusex) installers --------------------------------------------
+# Port of the four registerInstaller() entries of the GPL-3 Nexus community
+# extension game-deusex (ChemBoy1; ChemGuy1611/ChemBoy1-Vortex-Games, pinned
+# in tools/vortex-shim/community-extensions.pin.json; Nexus site mod 1462).
+# Vortex tries them in priority order; the first whose test() matches wins:
+#   25 deusex-mod       a "Community Update" folder anywhere: drop its
+#                       parents, deploy to the game root
+#   27 deusex-root      a System/Maps/Textures/Sounds/Music/Save/GOTY_1
+#                       folder anywhere: drop its parents, game root
+#   29 deusex-launcher  deusex.exe (Kentie's Deus Exe: deusex.exe +
+#                       DeusExe.u): that folder's files -> System/
+#   49 deusex-binaries  *.exe/.dll/.asi/.addon64 or engine.dll, d3d9.dll,
+#                       deusexechelonrenderer.dll, rtx.conf: that folder's
+#                       files -> System/
+#   fallback            Vortex's default installer: as-is to the game root
+# Here 25/27 become required top-level folders with auto-strip, 29/49 an
+# auto-strip to a binary file type plus a loose-only install rule that drags
+# the whole (stripped) mod root into System/, and the fallback is
+# install-as-is. Attribution: GPL-3.0-only, see LICENSE and the manifest's
+# ``attribution`` block. Deliberately not ported: setup()'s automatic
+# download of Deus Exe from kentie.net (not a Nexus file; install it as a
+# normal mod archive if wanted - it routes to System/ via deusex-binaries),
+# the ModDB browser page, and the Windows-only Documents config/save paths.
+_DEUSEX_GAME_FOLDERS = (
+    "Community Update",
+    "System", "Maps", "Textures", "Sounds", "Music", "Save", "GOTY_1",
+)
+_DEUSEX_BINARY_EXTS = (".exe", ".dll", ".asi", ".addon64")
+_DEUSEX_BINARY_FILES = ("engine.dll", "deusexechelonrenderer.dll", "d3d9.dll", "rtx.conf")
+# nexusmods.com/deusex (info.json contributes.games.deusex.nexusGameId 246).
+_DEUSEX_NEXUS_DOMAIN = "deusex"
+
+
+def _deusex_handler(definition: dict, warnings: list[str]) -> None:
+    definition["nexus_game_domain"] = _DEUSEX_NEXUS_DOMAIN
+    warnings[:] = [w for w in warnings if not w.startswith("nexus_domain_assumed_from_game_id")]
+    definition["mod_required_top_level_folders"] = list(_DEUSEX_GAME_FOLDERS)
+    definition["mod_auto_strip_until_required"] = True
+    definition["mod_required_file_types"] = list(_DEUSEX_BINARY_EXTS)
+    definition["mod_install_as_is_if_no_match"] = True
+    definition["custom_install_rules"] = [
+        # Claim game folders in place first (and pin their canonical
+        # casing on a case-sensitive filesystem) so the binaries rule
+        # below can never drag System/... into System/System/...
+        {"rule_id": "deusex-game-folders", "dest": "",
+         "folders": list(_DEUSEX_GAME_FOLDERS)},
+        # deusex-launcher + deusex-binaries: a binary at the mod root
+        # moves every remaining file of the mod into System/.
+        {"rule_id": "deusex-binaries", "dest": "System",
+         "extensions": list(_DEUSEX_BINARY_EXTS),
+         "filenames": list(_DEUSEX_BINARY_FILES),
+         "loose_only": True, "include_siblings": True},
+    ]
+    warnings.append(
+        "deusex_installers: Vortex deusex-mod/root/launcher/binaries installers "
+        "ported to required top-level folders + auto-strip and System/ install "
+        "rules (GPL-3 community extension game-deusex by ChemBoy1)"
+    )
+
+
+_BESPOKE_HANDLERS = {
+    "vampirebloodlines": _vtmb_handler,
+    "deusex": _deusex_handler,
+}
 
 
 def definition_for_game(game_id: str) -> dict:

@@ -1,0 +1,15 @@
+{
+  "repo": "ChemGuy1611/ChemBoy1-Vortex-Games",
+  "commit": "4344eecaa88c76b0d37c68962f585bc6eb80de29",
+  "commit_date": "2026-11-23",
+  "license": "GPL-3.0",
+  "copyright": "ChemBoy1 (ChemGuy1611/ChemBoy1-Vortex-Games)",
+  "note": "Vortex game extensions that ship only as Nexus community extensions (not in Nexus-Mods/vortex-games). Each entry is fetched file-by-file at the pinned commit (the repo is large) and recorded by the same shim. Bump deliberately: edit the commit, regenerate, review the diff, commit together.",
+  "extensions": [
+    {
+      "dir": "game-deusex",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1462",
+      "files": ["index.js", "info.json", "moddb_browser.js", "base_browser.js"]
+    }
+  ]
+}
