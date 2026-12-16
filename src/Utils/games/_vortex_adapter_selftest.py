@@ -807,12 +807,17 @@ class VortexAdapterSelfTest(unittest.TestCase):
         for game_id, handler_id in (
             ("residentevil22019", "resident_evil_2"),
             ("residentevil32020", "resident_evil_3"),
-            ("dragonage", "dragon_age_origins"),
         ):
             self.assertEqual(by_id[game_id]["result"], NATIVE_RESULT)
             self.assertEqual(by_id[game_id]["native_match"], "nexus_domain")
             self.assertEqual([h["handler_id"] for h in by_id[game_id]["native_handlers"]], [handler_id])
             self.assertTrue(by_id[game_id]["failure_reason"])
+        # Dragon Age: Origins now also adapts (Documents known folder), so it
+        # is an adapter pass that still records its native-handler match.
+        dao = by_id["dragonage"]
+        self.assertEqual(dao["result"], "pass")
+        self.assertEqual(dao["native_match"], "nexus_domain")
+        self.assertEqual([h["handler_id"] for h in dao["native_handlers"]], ["dragon_age_origins"])
         self.assertEqual(by_id["dragonage2"]["native_handlers"], [])
         # Adapter passes are never relabelled; the three totals partition all rows.
         self.assertEqual(by_id["vampirebloodlines"]["result"], "pass-with-bespoke-handler")
