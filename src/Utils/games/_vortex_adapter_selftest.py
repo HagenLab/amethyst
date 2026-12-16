@@ -8,6 +8,7 @@ Run from the source tree with::
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -985,6 +986,282 @@ class VortexAdapterSelfTest(unittest.TestCase):
         md = format_markdown(report)
         self.assertIn("| Native handler |", md)
         self.assertIn(f"### Not covered ({counts['not_covered']})", md)
+
+    def test_prefix_custom_game_vfs_and_prefix_cleared_persistence(self):
+        from Games.Custom.custom_game import make_custom_game
+        from Utils.games.custom_definitions import validate_definition
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env_keys = ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+                        "XDG_CACHE_HOME", "AMETHYST_OPERATION_LOCK_DIR")
+            saved = {k: os.environ.get(k) for k in env_keys}
+            try:
+                os.environ["HOME"] = str(root / "home")
+                os.environ["XDG_CONFIG_HOME"] = str(root / "cfg")
+                os.environ["XDG_DATA_HOME"] = str(root / "data")
+                os.environ["XDG_STATE_HOME"] = str(root / "state")
+                os.environ["XDG_CACHE_HOME"] = str(root / "cache")
+                os.environ["AMETHYST_OPERATION_LOCK_DIR"] = str(root / "locks")
+
+                factorio_defn = validate_definition(definition_for_game("factorio")["definition"])
+                factorio = make_custom_game(factorio_defn)
+                self.assertFalse(factorio.supports_profile_vfs)
+                self.assertFalse(factorio.supports_vfs_deploy)
+
+                std_defn = validate_definition({
+                    "name": "Std Game",
+                    "exe_name": "game.exe",
+                    "deploy_type": "standard",
+                    "mod_data_path": "Data",
+                })
+                std_game = make_custom_game(std_defn)
+                self.assertTrue(std_game.supports_profile_vfs)
+                self.assertTrue(std_game.supports_vfs_deploy)
+
+                # set_prefix_path(None) sets _prefix_path_cleared and persists across reload.
+                game_dir = root / "game"
+                game_dir.mkdir()
+                pfx = root / "pfx"
+                (pfx / "drive_c").mkdir(parents=True)
+                factorio._game_path = game_dir
+                factorio.set_prefix_path(pfx)
+                self.assertFalse(factorio._prefix_path_cleared)
+                factorio.set_prefix_path(None)
+                self.assertTrue(factorio._prefix_path_cleared)
+
+                reloaded = make_custom_game(factorio_defn)
+                self.assertIsNone(reloaded.get_prefix_path())
+                self.assertTrue(reloaded.is_prefix_path_cleared())
+            finally:
+                for k, v in saved.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
+    def test_known_folder_and_platform_known_folder_service_lifecycle(self):
+        import time
+        import zipfile
+        from amethyst_backend import AmethystService, ServiceError
+
+        def run_job(svc, method, params, *, allow_failure=False):
+            res = svc.call(method, params)
+            job_id = res["job"]["id"]
+            deadline = time.monotonic() + 30.0
+            while time.monotonic() < deadline:
+                snap = svc.call("jobs.get", {"job_id": job_id})["job"]
+                if snap["state"] in ("succeeded", "failed", "cancelled"):
+                    if snap["state"] != "succeeded" and not allow_failure:
+                        self.fail(f"{method} failed: {json.dumps(snap, indent=2)}")
+                    return snap
+                time.sleep(0.01)
+            self.fail(f"{method} timed out")
+
+        def make_zip(path: Path, files: dict[str, str]):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(path, "w") as zf:
+                for k, v in files.items():
+                    zf.writestr(k, v)
+
+        try:
+            from Utils.filegraph.native import require_native
+            require_native()
+            has_filegraph = True
+        except Exception:
+            has_filegraph = False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_home = root / "home"
+            decoy_files = {
+                fake_home / ".factorio/mods/host_decoy.txt": "host-factorio",
+                fake_home / "Documents/BioWare/Dragon Age/packages/core/override/host_decoy.txt": "host-dao",
+                fake_home / ".local/share/Larian Studios/Baldur's Gate 3/Mods/host_decoy.pak": "host-bg3",
+            }
+            for path, text in decoy_files.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+
+            env_keys = ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+                        "XDG_CACHE_HOME", "AMETHYST_OPERATION_LOCK_DIR")
+            saved = {k: os.environ.get(k) for k in env_keys}
+            try:
+                os.environ["HOME"] = str(fake_home)
+                os.environ["XDG_CONFIG_HOME"] = str(root / "cfg")
+                os.environ["XDG_DATA_HOME"] = str(root / "data")
+                os.environ["XDG_STATE_HOME"] = str(root / "state")
+                os.environ["XDG_CACHE_HOME"] = str(root / "cache")
+                os.environ["AMETHYST_OPERATION_LOCK_DIR"] = str(root / "locks")
+
+                scenarios = [
+                    {
+                        "manifest_id": "factorio",
+                        "appid": "427520",
+                        "exe_rel": "bin/x64/Factorio.exe",
+                        "mod_rel": "drive_c/users/steamuser/AppData/Roaming/Factorio/mods",
+                        "mod_file": "testmod_1.0.0/info.json",
+                        "mod_content": '{"name":"testmod"}',
+                        "pass_compat_parent": True,
+                        "override_name": None,
+                    },
+                    {
+                        "manifest_id": "dragonage",
+                        "appid": "17450",
+                        "exe_rel": "bin_ship/daorigins.exe",
+                        "mod_rel": "drive_c/users/steamuser/Documents/BioWare/Dragon Age/packages/core/override",
+                        "mod_file": "dao_mod/patch.uti",
+                        "mod_content": "uti-bytes",
+                        "pass_compat_parent": False,
+                        "override_name": None,
+                    },
+                    {
+                        "manifest_id": "baldursgate3",
+                        "appid": "1086940",
+                        "exe_rel": "bin/bg3_dx11.exe",
+                        "mod_rel": "drive_c/users/steamuser/AppData/Local/Larian Studios/Baldur's Gate 3/Mods",
+                        "mod_file": "bg3_mod/Test.pak",
+                        "mod_content": "pak-bytes",
+                        "pass_compat_parent": False,
+                        # Native handler owns "Baldur's Gate 3"; custom save avoids name collision.
+                        "override_name": "Baldur's Gate 3 (Vortex)",
+                    },
+                ]
+
+                for sc in scenarios:
+                    with self.subTest(game=sc["manifest_id"]):
+                        sub_cfg = root / "sub_cfg" / sc["manifest_id"]
+                        sub_data = root / "sub_data" / sc["manifest_id"]
+                        sub_state = root / "sub_state" / sc["manifest_id"]
+                        sub_cache = root / "sub_cache" / sc["manifest_id"]
+                        os.environ["XDG_CONFIG_HOME"] = str(sub_cfg)
+                        os.environ["XDG_DATA_HOME"] = str(sub_data)
+                        os.environ["XDG_STATE_HOME"] = str(sub_state)
+                        os.environ["XDG_CACHE_HOME"] = str(sub_cache)
+
+                        gid = sc["manifest_id"]
+                        game_dir = root / "games" / gid
+                        (game_dir / sc["exe_rel"]).parent.mkdir(parents=True, exist_ok=True)
+                        (game_dir / sc["exe_rel"]).write_bytes(b"MZ" + b"\x00" * 64)
+                        compat_dir = root / "steam" / "compatdata" / sc["appid"]
+                        pfx_dir = compat_dir / "pfx"
+                        # Fresh prefix: only drive_c exists; intermediate AppData/Documents
+                        # parents do not exist yet.
+                        (pfx_dir / "drive_c").mkdir(parents=True, exist_ok=True)
+                        staging_dir = root / "staging" / gid
+
+                        svc = AmethystService()
+                        try:
+                            vortex_res = svc.call("games.custom.vortex.definition", {"game": gid})
+                            raw_defn = dict(vortex_res["definition"])
+                            if sc["override_name"]:
+                                raw_defn["name"] = sc["override_name"]
+                            validated = svc.call("games.custom.validate",
+                                                 {"definition": raw_defn})
+                            plan = svc.call("games.custom.save.plan",
+                                            {"definition": validated["definition"]})
+                            save_job = run_job(svc, "games.custom.save.start", {
+                                "definition": validated["definition"],
+                                "revision": plan["revision"],
+                                "confirm": True,
+                            })
+                            self.assertTrue(save_job["result"]["saved"])
+
+                            # VFS deploy mode must be rejected for prefix-folder custom games.
+                            vfs_err = run_job(svc, "games.configure.start", {
+                                "game": gid,
+                                "game_path": str(game_dir),
+                                "prefix_path": str(pfx_dir),
+                                "staging_path": str(staging_dir),
+                                "deploy_mode": "vfs",
+                            }, allow_failure=True)
+                            self.assertEqual(vfs_err["state"], "failed")
+                            self.assertEqual(vfs_err["error"]["name"], "game_deploy_mode_unsupported")
+
+                            passed_pfx = str(compat_dir if sc["pass_compat_parent"] else pfx_dir)
+                            cfg_res = run_job(svc, "games.configure.start", {
+                                "game": gid,
+                                "game_path": str(game_dir),
+                                "prefix_path": passed_pfx,
+                                "staging_path": str(staging_dir),
+                            })["result"]
+                            self.assertEqual(cfg_res["prefix_path"], str(pfx_dir))
+
+                            ginfo = svc.call("games.get", {"game": gid})["game"]
+                            self.assertTrue(ginfo["configured"])
+                            self.assertFalse(ginfo["features"]["vfs_deploy"])
+
+                            opts = svc.call("games.options.get", {"game": gid, "profile": "default"})["options"]
+                            deploy_opt = next(o for o in opts if o["key"] == "deploy_mode")
+                            self.assertNotIn("vfs", [c["value"] for c in deploy_opt["choices"]])
+
+                            with self.assertRaises(ServiceError) as ctx:
+                                svc.call("games.reconfigure.plan", {
+                                    "game": gid,
+                                    "profile": "default",
+                                    "deploy_mode": "vfs",
+                                })
+                            self.assertEqual(ctx.exception.name, "game_deploy_mode_unsupported")
+
+                            if has_filegraph:
+                                archive = root / "archives" / f"{gid}.zip"
+                                make_zip(archive, {sc["mod_file"]: sc["mod_content"]})
+                                run_job(svc, "downloads.install.start", {
+                                    "game": gid,
+                                    "profile": "default",
+                                    "archive_path": str(archive),
+                                    "name": f"{gid}_mod",
+                                })
+                                run_job(svc, "mods.set_enabled.start", {
+                                    "game": gid,
+                                    "profile": "default",
+                                    "changes": [{"name": f"{gid}_mod", "enabled": True}],
+                                })
+                                run_job(svc, "deploy.start", {"game": gid, "profile": "default"})
+                                deployed = pfx_dir / sc["mod_rel"] / sc["mod_file"]
+                                self.assertTrue(deployed.is_file(), f"Missing deployed file: {deployed}")
+                        finally:
+                            svc.close()
+
+                        # Fresh session reload against the same XDG_* dirs.
+                        svc2 = AmethystService()
+                        try:
+                            ginfo2 = svc2.call("games.get", {"game": gid})["game"]
+                            self.assertTrue(ginfo2["configured"])
+                            self.assertFalse(ginfo2["features"]["vfs_deploy"])
+                            reloaded_game = svc2._resolve_game(gid)
+                            self.assertEqual(reloaded_game.get_prefix_path(), pfx_dir)
+                            self.assertEqual(reloaded_game.get_mod_data_path(), pfx_dir / sc["mod_rel"])
+                            self.assertEqual(reloaded_game.mod_data_base,
+                                             validated["definition"]["mod_data_base"])
+
+                            if has_filegraph:
+                                self.assertTrue(ginfo2["deploy_active"])
+                                run_job(svc2, "restore.start", {"game": gid, "profile": "default"})
+                                deployed = pfx_dir / sc["mod_rel"] / sc["mod_file"]
+                                self.assertFalse(deployed.exists())
+                                ginfo3 = svc2.call("games.get", {"game": gid})["game"]
+                                self.assertFalse(ginfo3["deploy_active"])
+                            else:
+                                reconf = svc2.call("games.reconfigure.plan", {
+                                    "game": gid,
+                                    "profile": "default",
+                                    "deploy_mode": "symlink",
+                                })["plan"]
+                                self.assertEqual(reconf["current"]["prefix_path"], str(pfx_dir))
+                        finally:
+                            svc2.close()
+
+                # Host $HOME decoy files remain untouched and nothing new was written there.
+                actual_home_files = {p: p.read_text(encoding="utf-8")
+                                     for p in fake_home.rglob("*") if p.is_file()}
+                self.assertEqual(actual_home_files, decoy_files)
+            finally:
+                for k, v in saved.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
 
 
 if __name__ == "__main__":

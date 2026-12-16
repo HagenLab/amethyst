@@ -27,10 +27,12 @@ on:
       - 'src/app_bootstrap.py'
       - 'src/version.py'
       - 'src/amethyst_backend/**'
+      - 'src/Games/Custom/**'
       - 'src/Utils/filegraph/**'
       - 'src/Utils/games/vortex_adapter.py'
       - 'src/Utils/games/vortex_manifests/**'
       - 'src/Utils/archives/inno.py'
+      - 'tools/smoke_appimage_headless.py'
   workflow_dispatch:
     inputs:
       publish_release:
