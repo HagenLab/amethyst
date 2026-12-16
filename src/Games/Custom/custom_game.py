@@ -633,7 +633,8 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         return {}
 
     def _mod_folder_subdirs(self, profile_dir: Path, entries=None,
-                            raw_mods=None, log_fn=None) -> dict[str, str]:
+                            raw_mods=None, exclude=None,
+                            log_fn=None) -> dict[str, str]:
         if not self.mod_folder_per_mod:
             return {}
         if entries is None:
@@ -641,10 +642,27 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         if raw_mods is None:
             sep_deploy = load_separator_deploy_paths(profile_dir)
             raw_mods = expand_separator_raw_deploy(sep_deploy, entries) if sep_deploy else ()
-        from Utils.games.custom_definitions import per_mod_folder_subdirs
+        from Utils.games.custom_definitions import (
+            filter_per_mod_subdirs, per_mod_folder_subdirs,
+        )
         subdirs = per_mod_folder_subdirs(entries, log_fn=log_fn)
         for mod_name in raw_mods or ():
             subdirs.pop(mod_name, None)
+        if not subdirs:
+            return {}
+        from Utils.filegraph.deploy import (
+            current as filegraph_current,
+            entries as filegraph_entries,
+        )
+        if filegraph_current() is not None:
+            excluded = {p.lower() for p in (exclude or ())}
+            mod_paths = (
+                (entry.mod_name, entry.legacy_rel)
+                for entry in filegraph_entries(include_vortex=False)
+                if entry.legacy_rel and entry.mod_name != "[Root_Folder]"
+                and entry.legacy_rel.lower() not in excluded
+            )
+            return filter_per_mod_subdirs(subdirs, mod_paths)
         return subdirs
 
     def _vfs_per_mod_subdirs(self, profile_dir: Path, staging: Path,
@@ -828,8 +846,6 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         per_mod_deploy = expand_separator_deploy_paths(_sep_deploy, _sep_entries) or None
         per_mod_modes = expand_separator_link_modes(_sep_deploy, _sep_entries) or None
         per_mod_raw = expand_separator_raw_deploy(_sep_deploy, _sep_entries) or None
-        per_mod_subdirs = self._mod_folder_subdirs(
-            profile_dir, entries, raw_mods=per_mod_raw or (), log_fn=_log) or None
 
         custom_rules = self.effective_custom_routing_rules
         custom_exclude: set[str] = set()
@@ -852,6 +868,10 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
             _log(f"Step 1: Moving {data_dir.name}/ → {data_dir.name}_Core/ ...")
         move_to_core(data_dir, log_fn=_log)
         _log(f"  Backed up existing files → {data_dir.name}_Core/.")
+
+        per_mod_subdirs = self._mod_folder_subdirs(
+            profile_dir, entries, raw_mods=per_mod_raw or (),
+            exclude=custom_exclude, log_fn=_log) or None
 
         _log(f"{'Step 3' if custom_rules else 'Step 2'}: Transferring mod files into {data_dir.name}/ ({mode.name}) ...")
         linked_mod, placed = deploy_filemap(
@@ -981,8 +1001,6 @@ class RootCustomGame(StandardCustomGame):
         _sep_entries = entries if _sep_deploy else []
         per_mod_modes = expand_separator_link_modes(_sep_deploy, _sep_entries) or None
         per_mod_raw = expand_separator_raw_deploy(_sep_deploy, _sep_entries) or None
-        per_mod_subdirs = self._mod_folder_subdirs(
-            profile_dir, entries, raw_mods=per_mod_raw or (), log_fn=_log) or None
 
         projected = bool(getattr(
             self, "root_deploy_uses_filegraph_destinations", False))
@@ -1001,6 +1019,10 @@ class RootCustomGame(StandardCustomGame):
                 log_fn=_log,
                 prefix_root=self.get_prefix_path(),
             )
+
+        per_mod_subdirs = self._mod_folder_subdirs(
+            profile_dir, entries, raw_mods=per_mod_raw or (),
+            exclude=custom_exclude, log_fn=_log) or None
 
         _log(f"Transferring mod files into game root ({mode.name}) ...")
         linked_mod, _ = deploy_filemap_to_root(

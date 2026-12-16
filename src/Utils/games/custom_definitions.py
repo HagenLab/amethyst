@@ -50,6 +50,51 @@ def safe_mod_folder_name(value) -> str:
     return value
 
 
+def paths_need_per_mod_folder(paths) -> bool:
+    """Return True unless every relative path already shares one top folder."""
+    top_dir: str | None = None
+    for raw in paths:
+        normalized = str(raw).replace("\\", "/").lstrip("/")
+        if not normalized:
+            continue
+        if "/" not in normalized:
+            return True
+        first = normalized.split("/", 1)[0].casefold()
+        if top_dir is None:
+            top_dir = first
+        elif first != top_dir:
+            return True
+    return False
+
+
+def filter_per_mod_subdirs(subdirs: dict[str, str], mod_paths) -> dict[str, str]:
+    """Drop mods whose deployed paths already share one top-level folder."""
+    if not subdirs:
+        return {}
+    needs_wrap: dict[str, bool] = {}
+    top_dirs: dict[str, str] = {}
+    for mod_name, rel in mod_paths:
+        if mod_name not in subdirs or needs_wrap.get(mod_name):
+            continue
+        normalized = str(rel).replace("\\", "/").lstrip("/")
+        if not normalized:
+            continue
+        if "/" not in normalized:
+            needs_wrap[mod_name] = True
+            continue
+        first = normalized.split("/", 1)[0].casefold()
+        prev = top_dirs.get(mod_name)
+        if prev is None:
+            top_dirs[mod_name] = first
+        elif prev != first:
+            needs_wrap[mod_name] = True
+    return {
+        mod_name: subdir
+        for mod_name, subdir in subdirs.items()
+        if needs_wrap.get(mod_name)
+    }
+
+
 def per_mod_folder_subdirs(entries, log_fn=None) -> dict[str, str]:
     """Map enabled ordinary modlist entries to their own folder name."""
     _log = log_fn or (lambda _message: None)

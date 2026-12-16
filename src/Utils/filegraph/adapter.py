@@ -893,6 +893,10 @@ class GameCandidateAdapter:
             and mod_name not in self._raw_route_mods
             else None
         )
+        if per_mod_folder:
+            from Utils.games.custom_definitions import paths_need_per_mod_folder
+            if not paths_need_per_mod_folder(normal):
+                per_mod_folder = None
         for path in normal:
             key = path.lower()
             if key not in out:

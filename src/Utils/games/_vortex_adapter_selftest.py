@@ -1502,6 +1502,11 @@ class VortexAdapterSelfTest(unittest.TestCase):
         mod_files = {
             "PackA": ["project.cpack.bytes", "art/portrait.png"],
             "PackB": ["PackB/project.cpack.bytes"],
+            "Life on a Limb": [
+                "Shadowrun Identity - Life on a Limb-17-0-5275/project.cpack.bytes",
+                "Shadowrun Identity - Life on a Limb-17-0-5275/art/limb.png",
+            ],
+            "MultiDir": ["art/a.png", "data/b.bytes"],
             "PackDisabled": ["project.cpack.bytes"],
             "CustomMod": ["override.bytes"],
             "RawMod": ["raw.bytes"],
@@ -1510,6 +1515,8 @@ class VortexAdapterSelfTest(unittest.TestCase):
         modlist = (
             "+PackA\n"
             "+PackB\n"
+            "+Life on a Limb\n"
+            "+MultiDir\n"
             "-PackDisabled\n"
             "-CustomSep_separator\n"
             "+CustomMod\n"
@@ -1536,6 +1543,22 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(
             routes["PackB"]["packb/project.cpack.bytes"],
             ["Shadowrun_Data/StreamingAssets/ContentPacks/PackB/project.cpack.bytes"],
+        )
+        self.assertEqual(
+            routes["Life on a Limb"]["shadowrun identity - life on a limb-17-0-5275/project.cpack.bytes"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/Shadowrun Identity - Life on a Limb-17-0-5275/project.cpack.bytes"],
+        )
+        self.assertEqual(
+            routes["Life on a Limb"]["shadowrun identity - life on a limb-17-0-5275/art/limb.png"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/Shadowrun Identity - Life on a Limb-17-0-5275/art/limb.png"],
+        )
+        self.assertEqual(
+            routes["MultiDir"]["art/a.png"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/MultiDir/art/a.png"],
+        )
+        self.assertEqual(
+            routes["MultiDir"]["data/b.bytes"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/MultiDir/data/b.bytes"],
         )
         # Disabled, explicit separator destination, raw deploy, special and unsafe names stay un-namespaced.
         self.assertEqual(
@@ -1714,10 +1737,14 @@ class VortexAdapterSelfTest(unittest.TestCase):
                 "PackB": {
                     "PackB/project.cpack.bytes": "packB-v1",
                 },
+                "Life on a Limb": {
+                    "Shadowrun Identity - Life on a Limb-17-0-5275/project.cpack.bytes": "limb-v1",
+                },
             },
-            modlist_text="+PackA\n+PackB\n",
+            modlist_text="+PackA\n+PackB\n+Life on a Limb\n",
             vanilla_files={f"{prefix}/DeadMansSwitch/project.cpack.bytes": "vanilla"},
         )
+        pack_limb = "Shadowrun Identity - Life on a Limb-17-0-5275"
         self.assertEqual(after_deploy, {
             "Shadowrun.exe": "exe",
             f"{prefix}/.mm_deployed": "",
@@ -1725,6 +1752,7 @@ class VortexAdapterSelfTest(unittest.TestCase):
             f"{prefix}/PackA/art/portrait.png": "pngA",
             f"{prefix}/PackA/project.cpack.bytes": "packA-v1",
             f"{prefix}/PackB/project.cpack.bytes": "packB-v1",
+            f"{prefix}/{pack_limb}/project.cpack.bytes": "limb-v1",
         })
         # Redeploy updated PackA without creating PackA/PackA or PackB/PackB.
         self.assertEqual(after_redeploy, {
@@ -1734,6 +1762,7 @@ class VortexAdapterSelfTest(unittest.TestCase):
             f"{prefix}/PackA/art/portrait.png": "pngA",
             f"{prefix}/PackA/project.cpack.bytes": "updated",
             f"{prefix}/PackB/project.cpack.bytes": "packB-v1",
+            f"{prefix}/{pack_limb}/project.cpack.bytes": "limb-v1",
         })
         # Restore removes exactly what was deployed and keeps vanilla intact.
         self.assertEqual(after_restore, {
