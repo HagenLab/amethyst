@@ -468,13 +468,31 @@ class OblivionRemastered(UE5Game):
 
     def _clear_plugins_txt_backup_state(self) -> None:
         backup_dir = self._plugins_txt_backup_dir()
-        (backup_dir / self._PLUGINS_TXT_ORIGINAL_NAME).unlink(missing_ok=True)
+        # Remove state.json before original so an interrupted cleanup cannot
+        # leave a managed+had_original marker without its backup file.
         (backup_dir / self._PLUGINS_TXT_STATE_NAME).unlink(missing_ok=True)
+        (backup_dir / self._PLUGINS_TXT_ORIGINAL_NAME).unlink(missing_ok=True)
         try:
             if backup_dir.is_dir() and not any(backup_dir.iterdir()):
                 backup_dir.rmdir()
         except OSError:
             pass
+
+    @staticmethod
+    def _has_plugins_variants(
+        directory: Path, filename: str, *, exclude: Path | None = None,
+    ) -> bool:
+        wanted = filename.lower()
+        try:
+            for entry in directory.iterdir():
+                if entry.name.lower() != wanted:
+                    continue
+                if exclude is not None and entry == exclude:
+                    continue
+                return True
+        except OSError:
+            return False
+        return False
 
     @staticmethod
     def _find_existing_plugins_txt(directory: Path, filename: str) -> Path | None:
@@ -530,14 +548,21 @@ class OblivionRemastered(UE5Game):
 
     def _backup_plugins_txt_if_needed(self, target: Path, log_fn) -> None:
         """Back up any pre-existing non-managed Data/Plugins.txt before overwriting."""
+        backup_dir = self._plugins_txt_backup_dir()
+        backup_file = backup_dir / self._PLUGINS_TXT_ORIGINAL_NAME
         state = self._read_plugins_txt_state()
         if state is not None and state.get("managed"):
-            return
+            if not state.get("had_original"):
+                return
+            if backup_file.is_file():
+                return
+            raise RuntimeError(
+                "Managed Plugins.txt state expects an original backup, but "
+                f"{backup_file} is missing; refusing to overwrite {target}."
+            )
         if self._ue5_owns_plugins_txt():
             return
 
-        backup_dir = self._plugins_txt_backup_dir()
-        backup_file = backup_dir / self._PLUGINS_TXT_ORIGINAL_NAME
         existing = self._find_existing_plugins_txt(target.parent, target.name)
         if existing is not None:
             self._copy_file_atomic(existing, backup_file)
@@ -551,8 +576,34 @@ class OblivionRemastered(UE5Game):
                 had_original=False, original_name=None,
             )
 
-    def _remove_legacy_plugins_txt_symlinks(
-        self, directory: Path, filename: str, log_fn,
+    def _legacy_modded_plugins_payloads(self) -> set[bytes]:
+        """Return encoded profile plugins.txt payloads containing non-vanilla plugins."""
+        from Utils.plugins import _plugins_txt_encoding, read_plugins
+
+        profiles_dir = self.get_profile_root() / "profiles"
+        if not profiles_dir.is_dir():
+            return set()
+        vanilla_lower = {name.lower() for name in self.vanilla_plugins}
+        payloads: set[bytes] = set()
+        try:
+            profile_dirs = [p for p in profiles_dir.iterdir() if p.is_dir()]
+        except OSError:
+            return set()
+        for pdir in profile_dirs:
+            source = pdir / "plugins.txt"
+            if not source.is_file():
+                continue
+            try:
+                content = source.read_text(encoding="utf-8")
+                entries = read_plugins(source, star_prefix=self.plugins_use_star_prefix)
+            except OSError:
+                continue
+            if any(entry.name.lower() not in vanilla_lower for entry in entries):
+                payloads.add(content.encode(_plugins_txt_encoding(content)))
+        return payloads
+
+    def _remove_legacy_plugins_txt_artifacts(
+        self, directory: Path, filename: str, log_fn, *, had_physical: bool = False,
     ) -> None:
         wanted = filename.lower()
         try:
@@ -563,24 +614,34 @@ class OblivionRemastered(UE5Game):
             entries = list(directory.iterdir())
         except OSError:
             return
+        legacy_payloads = self._legacy_modded_plugins_payloads() if had_physical else set()
         for entry in entries:
-            if entry.name.lower() != wanted or not entry.is_symlink():
+            if entry.name.lower() != wanted:
                 continue
-            try:
-                resolved = Path(os.path.realpath(entry))
-                in_profile = (
-                    resolved == profile_root
-                    or profile_root in resolved.parents
-                )
-            except OSError:
-                in_profile = False
-            if not in_profile:
+            if entry.is_symlink():
+                try:
+                    resolved = Path(os.path.realpath(entry))
+                    in_profile = (
+                        resolved == profile_root
+                        or profile_root in resolved.parents
+                    )
+                except OSError:
+                    in_profile = False
+                if not in_profile:
+                    continue
+                try:
+                    entry.unlink()
+                    log_fn(f"  Removed legacy {entry.name} symlink: {entry}")
+                except OSError as exc:
+                    log_fn(f"  WARN: could not remove {entry}: {exc}")
                 continue
-            try:
-                entry.unlink()
-                log_fn(f"  Removed legacy {entry.name} symlink: {entry}")
-            except OSError as exc:
-                log_fn(f"  WARN: could not remove {entry}: {exc}")
+            if had_physical and legacy_payloads and entry.is_file():
+                try:
+                    if entry.read_bytes() in legacy_payloads:
+                        entry.unlink()
+                        log_fn(f"  Removed legacy deployed {entry.name}: {entry}")
+                except OSError as exc:
+                    log_fn(f"  WARN: could not remove {entry}: {exc}")
 
     def _symlink_plugins_txt(self, profile: str, log_fn) -> None:
         _log = log_fn
@@ -622,6 +683,14 @@ class OblivionRemastered(UE5Game):
             sweep_plugins_variants(
                 restore_target.parent, restore_target.name, _log, keep=restore_target,
             )
+            if self._has_plugins_variants(
+                restore_target.parent, restore_target.name, exclude=restore_target,
+            ):
+                _log(
+                    "  WARN: could not remove all stray Plugins.txt case variants; "
+                    "retaining backup state for retry."
+                )
+                return
             self._clear_plugins_txt_backup_state()
             _log(f"  Restored original {restore_target.name}: {restore_target}")
             return
@@ -635,10 +704,21 @@ class OblivionRemastered(UE5Game):
                 self._clear_plugins_txt_backup_state()
                 return
             remove_plugins_copy(target.parent, target.name, _log)
+            if self._has_plugins_variants(target.parent, target.name):
+                _log(
+                    f"  WARN: {target.name} still present after cleanup; "
+                    "retaining managed state for retry."
+                )
+                return
             self._clear_plugins_txt_backup_state()
             return
 
-        self._remove_legacy_plugins_txt_symlinks(target.parent, target.name, _log)
+        self._remove_legacy_plugins_txt_artifacts(
+            target.parent,
+            target.name,
+            _log,
+            had_physical=bool(getattr(self, "_restoring_had_physical", False)),
+        )
 
     def _vfs_populate_ue5_layer_files(
         self, destination: Path, profile: str, log_fn,
@@ -681,6 +761,10 @@ class OblivionRemastered(UE5Game):
         self._restore_launcher(_log)
         super().restore(log_fn=log_fn, progress_fn=progress_fn)
         if had_physical or not was_vfs:
-            self._remove_plugins_txt_symlink(_log)
+            self._restoring_had_physical = had_physical
+            try:
+                self._remove_plugins_txt_symlink(_log)
+            finally:
+                self._restoring_had_physical = False
         from Utils.deployment import restore_root_folder_for_game
         restore_root_folder_for_game(self, log_fn=_log)

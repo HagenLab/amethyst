@@ -275,6 +275,63 @@ class OblivionRemasteredPluginsTxtTests(unittest.TestCase):
             )
             self.assertEqual(h.plugins_txt.read_text(encoding="utf-8"), self.ORIGINAL_PLUGINS)
 
+    def test_refuses_overwrite_when_managed_original_backup_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h = _Harness(Path(tmp))
+            h.plugins_txt.write_text(self.ORIGINAL_PLUGINS, encoding="utf-8")
+            h.set_profile_plugins("Oblivion.esm\nMyMod.esp\n")
+            h.game._write_plugins_txt_state(had_original=True, original_name="Plugins.txt")
+
+            with self.assertRaises(RuntimeError):
+                h.deploy()
+            self.assertEqual(h.plugins_txt.read_text(encoding="utf-8"), self.ORIGINAL_PLUGINS)
+
+    def test_retains_state_when_cleanup_fails_and_retries_on_next_restore(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h = _Harness(Path(tmp))
+            h.set_profile_plugins("Oblivion.esm\nMyMod.esp\n")
+            h.deploy()
+            self.assertTrue(h.plugins_txt.is_file())
+
+            with patch("Utils.plugins.remove_plugins_copy", return_value=None):
+                h.restore()
+            self.assertTrue(h.plugins_txt.is_file())
+            self.assertTrue(
+                (h.game._plugins_txt_backup_dir() / h.game._PLUGINS_TXT_STATE_NAME).is_file()
+            )
+
+            h.restore()
+            self.assertFalse(h.plugins_txt.exists())
+            self.assertFalse(h.game._plugins_txt_backup_dir().exists())
+
+    def test_legacy_deployed_copy_migrated_on_restore_while_unmanaged_stays_intact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h = _Harness(Path(tmp))
+            deployed_text = "Oblivion.esm\nLegacyMod.esp\n"
+            h.set_profile_plugins(deployed_text)
+            h.plugins_txt.write_text(deployed_text, encoding="cp1252")
+            h.game._ue5_deployed_manifest_path().write_text("", encoding="utf-8")
+
+            h.restore()
+            self.assertFalse(h.plugins_txt.exists())
+
+            # A genuine unmanaged file must never be removed even if ue5_deployed exists.
+            h.plugins_txt.write_text(self.ORIGINAL_PLUGINS, encoding="utf-8")
+            h.game._ue5_deployed_manifest_path().write_text("", encoding="utf-8")
+            h.restore()
+            self.assertEqual(h.plugins_txt.read_text(encoding="utf-8"), self.ORIGINAL_PLUGINS)
+
+    def test_preserves_cp1252_and_crlf_bytes_on_backup_and_restore(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h = _Harness(Path(tmp))
+            raw_original = b"Oblivion.esm\r\nCaf\xe9.esp\r\n"
+            h.plugins_txt.write_bytes(raw_original)
+            h.set_profile_plugins("Oblivion.esm\nMyMod.esp\n")
+
+            h.deploy()
+            h.restore()
+            self.assertEqual(h.plugins_txt.read_bytes(), raw_original)
+
 
 if __name__ == "__main__":
     unittest.main()
