@@ -6,6 +6,7 @@ Run: PYTHONPATH=src python3 "src/Games/Oblivion Remastered/_oblivion_remastered_
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import sys
 import tempfile
@@ -304,22 +305,61 @@ class OblivionRemasteredPluginsTxtTests(unittest.TestCase):
             self.assertFalse(h.plugins_txt.exists())
             self.assertFalse(h.game._plugins_txt_backup_dir().exists())
 
-    def test_legacy_deployed_copy_migrated_on_restore_while_unmanaged_stays_intact(self):
+    def test_retains_state_when_directory_unreadable_during_cleanup_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h = _Harness(Path(tmp))
+            h.set_profile_plugins("Oblivion.esm\nMyMod.esp\n")
+            h.deploy()
+            self.assertTrue(h.plugins_txt.is_file())
+
+            real_iterdir = Path.iterdir
+
+            def _unreadable_data_dir(path_self: Path):
+                if path_self == h.data_dir:
+                    raise PermissionError("unreadable directory")
+                return real_iterdir(path_self)
+
+            with (
+                patch("Utils.plugins.remove_plugins_copy", return_value=None),
+                patch.object(Path, "iterdir", _unreadable_data_dir),
+            ):
+                h.restore()
+            self.assertTrue(h.plugins_txt.is_file())
+            self.assertTrue(
+                (h.game._plugins_txt_backup_dir() / h.game._PLUGINS_TXT_STATE_NAME).is_file()
+            )
+
+            h.restore()
+            self.assertFalse(h.plugins_txt.exists())
+            self.assertFalse(h.game._plugins_txt_backup_dir().exists())
+
+    def test_legacy_deployed_copy_migrated_on_restore_while_matching_unmanaged_stays_intact(self):
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             deployed_text = "Oblivion.esm\nLegacyMod.esp\n"
             h.set_profile_plugins(deployed_text)
             h.plugins_txt.write_text(deployed_text, encoding="cp1252")
-            h.game._ue5_deployed_manifest_path().write_text("", encoding="utf-8")
+            legacy_esp = h.data_dir / "LegacyMod.esp"
+            legacy_esp.write_bytes(b"TES4")
+            h.game._ue5_deployed_manifest_path().write_text(
+                "Content/Dev/ObvData/Data/LegacyMod.esp\n", encoding="utf-8",
+            )
+            h.game._deploy_state_file.parent.mkdir(parents=True, exist_ok=True)
+            h.game._deploy_state_file.write_text(
+                json.dumps({"deploy_active": True, "last_deployed": "default"}),
+                encoding="utf-8",
+            )
 
             h.restore()
             self.assertFalse(h.plugins_txt.exists())
 
-            # A genuine unmanaged file must never be removed even if ue5_deployed exists.
-            h.plugins_txt.write_text(self.ORIGINAL_PLUGINS, encoding="utf-8")
+            # Even when an unmanaged Plugins.txt happens to match a profile's
+            # non-vanilla payload, it must be preserved without corroborated
+            # deployed mod-plugin ownership.
+            h.plugins_txt.write_text(deployed_text, encoding="cp1252")
             h.game._ue5_deployed_manifest_path().write_text("", encoding="utf-8")
             h.restore()
-            self.assertEqual(h.plugins_txt.read_text(encoding="utf-8"), self.ORIGINAL_PLUGINS)
+            self.assertEqual(h.plugins_txt.read_text(encoding="cp1252"), deployed_text)
 
     def test_preserves_cp1252_and_crlf_bytes_on_backup_and_restore(self):
         with tempfile.TemporaryDirectory() as tmp:

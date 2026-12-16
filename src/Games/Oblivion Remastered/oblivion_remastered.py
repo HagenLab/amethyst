@@ -490,8 +490,12 @@ class OblivionRemastered(UE5Game):
                 if exclude is not None and entry == exclude:
                     continue
                 return True
-        except OSError:
+        except FileNotFoundError:
             return False
+        except OSError:
+            # Conservatively treat an unreadable directory as potentially
+            # still containing variants so restore state stays retryable.
+            return True
         return False
 
     @staticmethod
@@ -576,34 +580,77 @@ class OblivionRemastered(UE5Game):
                 had_original=False, original_name=None,
             )
 
-    def _legacy_modded_plugins_payloads(self) -> set[bytes]:
-        """Return encoded profile plugins.txt payloads containing non-vanilla plugins."""
+    def _legacy_deployed_plugins_payload(
+        self, legacy_ctx: dict | None,
+    ) -> bytes | None:
+        """Return the legacy deployed plugins.txt bytes only when active deployment
+        state and ue5_deployed.txt mod plugins corroborate ownership."""
+        if not legacy_ctx:
+            return None
+        profile = legacy_ctx.get("profile")
+        deployed_plugins = legacy_ctx.get("deployed_plugins") or set()
+        if not profile or not deployed_plugins:
+            return None
+
         from Utils.plugins import _plugins_txt_encoding, read_plugins
 
-        profiles_dir = self.get_profile_root() / "profiles"
-        if not profiles_dir.is_dir():
-            return set()
-        vanilla_lower = {name.lower() for name in self.vanilla_plugins}
-        payloads: set[bytes] = set()
+        source = self.get_profile_root() / "profiles" / profile / "plugins.txt"
+        if not source.is_file():
+            return None
         try:
-            profile_dirs = [p for p in profiles_dir.iterdir() if p.is_dir()]
+            content = source.read_text(encoding="utf-8")
+            entries = read_plugins(source, star_prefix=self.plugins_use_star_prefix)
         except OSError:
-            return set()
-        for pdir in profile_dirs:
-            source = pdir / "plugins.txt"
-            if not source.is_file():
-                continue
-            try:
-                content = source.read_text(encoding="utf-8")
-                entries = read_plugins(source, star_prefix=self.plugins_use_star_prefix)
-            except OSError:
-                continue
-            if any(entry.name.lower() not in vanilla_lower for entry in entries):
-                payloads.add(content.encode(_plugins_txt_encoding(content)))
-        return payloads
+            return None
+        vanilla_lower = {name.lower() for name in self.vanilla_plugins}
+        if not any(
+            entry.name.lower() in deployed_plugins
+            and entry.name.lower() not in vanilla_lower
+            for entry in entries
+        ):
+            return None
+        return content.encode(_plugins_txt_encoding(content))
+
+    def _capture_legacy_restore_context(self) -> dict | None:
+        """Capture active deployment + UE5 plugin ownership before super().restore()."""
+        manifest_path = self._ue5_deployed_manifest_path()
+        if not manifest_path.is_file():
+            return None
+        try:
+            state_file = self._deploy_state_file
+            if not state_file.is_file():
+                return None
+            deploy_state = json.loads(state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            return None
+        if not isinstance(deploy_state, dict) or not deploy_state.get("deploy_active"):
+            return None
+        profile = deploy_state.get("last_deployed")
+        if not profile or not isinstance(profile, str):
+            return None
+
+        data_rel_prefix = _PLUGINS_TXT_GAME_REL.parent.as_posix().lower() + "/"
+        plugin_exts = tuple(ext.lower() for ext in self.plugin_extensions)
+        deployed_plugins: set[str] = set()
+        try:
+            for raw in manifest_path.read_text(encoding="utf-8").splitlines():
+                rel = raw.strip().replace("\\", "/")
+                rel_lower = rel.lower()
+                if rel_lower.startswith(data_rel_prefix) and rel_lower.endswith(plugin_exts):
+                    deployed_plugins.add(Path(rel).name.lower())
+        except OSError:
+            return None
+        if not deployed_plugins:
+            return None
+        return {"profile": profile, "deployed_plugins": deployed_plugins}
 
     def _remove_legacy_plugins_txt_artifacts(
-        self, directory: Path, filename: str, log_fn, *, had_physical: bool = False,
+        self,
+        directory: Path,
+        filename: str,
+        log_fn,
+        *,
+        legacy_ctx: dict | None = None,
     ) -> None:
         wanted = filename.lower()
         try:
@@ -614,7 +661,7 @@ class OblivionRemastered(UE5Game):
             entries = list(directory.iterdir())
         except OSError:
             return
-        legacy_payloads = self._legacy_modded_plugins_payloads() if had_physical else set()
+        legacy_payload = self._legacy_deployed_plugins_payload(legacy_ctx)
         for entry in entries:
             if entry.name.lower() != wanted:
                 continue
@@ -635,9 +682,9 @@ class OblivionRemastered(UE5Game):
                 except OSError as exc:
                     log_fn(f"  WARN: could not remove {entry}: {exc}")
                 continue
-            if had_physical and legacy_payloads and entry.is_file():
+            if legacy_payload is not None and entry.is_file():
                 try:
-                    if entry.read_bytes() in legacy_payloads:
+                    if entry.read_bytes() == legacy_payload:
                         entry.unlink()
                         log_fn(f"  Removed legacy deployed {entry.name}: {entry}")
                 except OSError as exc:
@@ -717,7 +764,7 @@ class OblivionRemastered(UE5Game):
             target.parent,
             target.name,
             _log,
-            had_physical=bool(getattr(self, "_restoring_had_physical", False)),
+            legacy_ctx=getattr(self, "_restoring_legacy_ctx", None),
         )
 
     def _vfs_populate_ue5_layer_files(
@@ -753,6 +800,7 @@ class OblivionRemastered(UE5Game):
         from Utils.vfs import has_deployment_state
         _log = log_fn or (lambda _: None)
         had_physical = self._ue5_deployed_manifest_path().is_file()
+        legacy_ctx = self._capture_legacy_restore_context() if had_physical else None
         was_vfs = (
             has_deployment_state(self)
             or self._vfs_external_manifest_path().exists()
@@ -761,10 +809,10 @@ class OblivionRemastered(UE5Game):
         self._restore_launcher(_log)
         super().restore(log_fn=log_fn, progress_fn=progress_fn)
         if had_physical or not was_vfs:
-            self._restoring_had_physical = had_physical
+            self._restoring_legacy_ctx = legacy_ctx
             try:
                 self._remove_plugins_txt_symlink(_log)
             finally:
-                self._restoring_had_physical = False
+                self._restoring_legacy_ctx = None
         from Utils.deployment import restore_root_folder_for_game
         restore_root_folder_for_game(self, log_fn=_log)
