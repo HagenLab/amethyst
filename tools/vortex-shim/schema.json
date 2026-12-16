@@ -103,13 +103,32 @@
       "required": ["value", "status"],
       "properties": {
         "value": { "type": ["string", "null"] },
-        "status": { "enum": ["recorded", "known_folder", "bespoke"], "description": "recorded: value is relative to the game folder. known_folder (query_mod_path only): value is relative to the Windows user folder named by base. bespoke: not declaratively recordable." },
+        "status": { "enum": ["recorded", "known_folder", "platform_known_folder", "bespoke"], "description": "recorded: value is relative to the game folder. known_folder (query_mod_path only): value is relative to the Windows user folder named by base. platform_known_folder (query_mod_path only): the folder depends only on process.platform; value is null and platforms holds one known folder per platform. bespoke: not declaratively recordable." },
         "base": { "enum": ["documents", "appdata", "localappdata", "home"], "description": "known_folder only: Documents, AppData/Roaming, AppData/Local or the user profile root, as returned by electron app.getPath / Vortex util.getVortexPath." },
         "detail": { "type": "string" },
         "alternates": {
           "type": "array",
           "items": { "type": "string" },
           "description": "Executable variants recorded under other probe scenarios (fs-exists/platform), executable field only; the adapter maps them to exe_name_alts."
+        },
+        "platforms": {
+          "type": "object",
+          "propertyNames": { "enum": ["linux", "win32"] },
+          "description": "Only when query_mod_path is platform_known_folder. On query_mod_path: platform -> {base, value} known folder. On executable: platform -> executables probed under that call-time platform.",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "array", "items": { "type": "string" } },
+              {
+                "type": "object",
+                "required": ["base", "value"],
+                "properties": {
+                  "base": { "enum": ["documents", "appdata", "localappdata", "home"] },
+                  "value": { "type": "string" }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
         }
       },
       "additionalProperties": true

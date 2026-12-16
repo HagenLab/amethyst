@@ -122,7 +122,7 @@
   "bespoke": [
     {
       "kind": "query_mod_path",
-      "detail": "The \"path\" argument must be of type string. Received undefined"
+      "detail": "queryModPath() threw under the shim (it needs runtime-only input such as env vars or config files): The \"path\" argument must be of type string. Received undefined"
     },
     {
       "kind": "query_path",

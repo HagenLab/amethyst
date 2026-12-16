@@ -43,15 +43,16 @@ ships only as a `registerGameStub` placeholder: Nexus Mods' GPL-3
 TypeScript, transpiled by `build-community.js` with the pinned
 `typescript@4.9.5`) replaces the vortex-games stub
 (`replaces_vortex_games_stub`) — for **86** manifests. The adapter then
-produces a validated generic custom definition for **74** games. The other
-12 are flagged, not guessed:
+produces a validated generic custom definition for **75** games (Factorio
+via its Windows build, see [Platform-keyed mod folders](#platform-keyed-mod-folders-factorio)).
+The other 11 are flagged, not guessed (reasons per game in
+[Games that stay bespoke](#games-that-stay-bespoke-and-why)):
 
-- **3 games — `query_mod_path_bespoke`**: `queryModPath()` is outside the
-  game dir and not one known folder: Factorio (Linux `~/.factorio/mods` vs
-  Windows `AppData/Factorio/mods`, picked by `process.platform`), Galactic
-  Civilizations III (`My Games/GC3Crusade` or `My Games/GalCiv3`, picked by
-  `statSync`), Microsoft Flight Simulator (reads `process.env.LOCALAPPDATA`
-  and probes candidate folders; the probe fails under the shim).
+- **2 games — `query_mod_path_bespoke`**: `queryModPath()` is outside the
+  game dir and not one known folder: Galactic Civilizations III
+  (`My Games/GC3Crusade` or `My Games/GalCiv3`, picked by `statSync`),
+  Microsoft Flight Simulator (reads `process.env.LOCALAPPDATA` and parses
+  `UserCfg.opt` at runtime; the probe fails under the shim).
 - **1 game — `query_mod_path_whole_user_folder`**: Neverwinter Nights 2's
   `queryModPath()` is `Documents/Neverwinter Nights 2`, its whole user-data
   folder (saves, settings), so the adapter refuses it (see below).
@@ -63,7 +64,8 @@ produces a validated generic custom definition for **74** games. The other
 Bespoke kinds across all manifests (entries / games): `query_path` 74/74,
 `setup` 58/58, `installer` 36/36, `mod_type_test` 31/19, `supported_tools`
 23/23, `requires_launcher` 21/21, `mod_type_path` 19/14, `get_game_version`
-19/19, `query_mod_path` 3/3, `load_order` 10/10, `required_extensions`
+19/19, `query_mod_path` 2/2, `query_mod_path_platform` 1/1 (Factorio's
+native Linux folder, not translated), `load_order` 10/10, `required_extensions`
 9/9, `executable` 9/9 (the stubs), `platform_gate` 1/1 (MSFS registers only
 on win32; the shim fakes the platform for that one load and flags it).
 
@@ -92,9 +94,10 @@ records `"query_mod_path": {"status": "known_folder", "base": <kind>,
 (the profile root). Path arithmetic stays provable: Prison Architect's
 `path.resolve(getPath('appData'), '..', 'Local', …)` records as
 `localappdata`. It is recorded only when all four probe scenarios
-(linux/win32 × nothing/everything exists) agree; otherwise, or when the path
-leaves the profile or uses another folder (`userData`, `temp`, env vars), it
-stays `bespoke` with the observed results in the detail.
+(linux/win32 × nothing/everything exists) agree; when only the platform
+changes the answer it is recorded per platform (next section); otherwise, or
+when the path leaves the profile or uses another folder (`userData`, `temp`,
+env vars), it stays `bespoke` with the observed results in the detail.
 
 The adapter maps the kind 1:1 onto the custom-definition field
 `mod_data_base` (with `deploy_type standard`, `mod_data_path` = the relative
@@ -105,10 +108,11 @@ use) and deploys/restores there with the usual `<folder>_Core` backup. A
 game with no prefix configured fails with a readable error instead of
 touching the host's home; these games do not use the profile VFS.
 
-A known-folder path with a single component (`documents/<Game>`) is the
-game's whole user-data folder, not a dedicated mods folder: deploy would
-move it to `<Game>_Core` and restore would sweep saves written while
-deployed out to the overwrite folder. The adapter refuses it as
+A known-folder path with a single component (`documents/<Game>`), or
+`documents/My Games/<Game>` (the Windows convention for a game's user-data
+root), is the game's whole user-data folder, not a dedicated mods folder:
+deploy would move it to `<Game>_Core` and restore would sweep saves written
+while deployed out to the overwrite folder. The adapter refuses it as
 `query_mod_path_whole_user_folder` (Neverwinter Nights 2). This is an
 adapter rule only; `validate_definition` still accepts a hand-written
 single-folder `mod_data_path`, because a user can know that folder is a
@@ -122,6 +126,93 @@ Native-Linux builds (Torchlight II, Grimrock, Prison Architect) keep their
 mods outside any prefix; the definition follows the extension's Windows
 path, so run those games through Proton or the deploy reports the missing
 prefix.
+
+### Platform-keyed mod folders (Factorio)
+
+Factorio's `queryModPath()` is `~/.factorio/mods` on Linux and
+`%APPDATA%/Factorio/mods` on Windows, chosen by `process.platform` alone (and
+`executable()` is `bin/x64/factorio` vs `bin/x64/Factorio.exe` the same way).
+When every probe scenario of one platform agrees on one known folder and only
+the platforms differ, the shim records
+
+```json
+"query_mod_path": {"value": null, "status": "platform_known_folder",
+  "platforms": {"linux": {"base": "home", "value": ".factorio/mods"},
+                "win32": {"base": "appdata", "value": "Factorio/mods"}}},
+"executable": {..., "platforms": {"linux": ["bin/x64/factorio"],
+                                  "win32": ["bin/x64/Factorio.exe"]}}
+```
+
+plus a `query_mod_path_platform` bespoke note. A folder that also depends on
+which folders exist within one platform stays `bespoke`; so does a
+module-scope `const x = process.platform` capture, which the per-scenario
+fresh loads see as fs/platform-inconsistent.
+
+The adapter builds the **Windows (Proton) build's** definition: `exe_name`
+is the single recorded win32 `.exe`, `mod_data_base`/`mod_data_path` the
+win32 folder (same known-folder and whole-user-folder checks as above), and
+the native executable is *not* an `exe_name_alt`. Factorio:
+`exe_name bin/x64/Factorio.exe`, `mod_data_base appdata`,
+`mod_data_path Factorio/mods`, Steam 427520, warning `proton_only:...`.
+
+Native Linux deploy into the host's `~/.factorio/mods` is deliberately **out
+of scope for custom definitions**. `mod_data_base home` means the prefix's
+`C:\users\steamuser`, never the host home, and that is a security boundary:
+custom definitions are user-shareable (`AMMGAME1:` strings, Vortex manifest
+setup offers), so a host-home base would let a shared definition move any
+host dotfolder aside (`<folder>_Core`) and write into it (`.ssh`,
+`.config/autostart`, ...). An allowlisted Factorio-only exception would be a
+native handler in disguise. Because the native exe is not matched, Steam's
+default native Factorio install is not auto-detected as this game (Steam
+discovery checks the exe exists) rather than deployed into a prefix it never
+reads; force Proton in Steam
+(Properties → Compatibility) to use the definition. Native Linux Factorio
+needs a native Amethyst handler (follow-up, outside the custom-definition
+path).
+
+### Games that stay bespoke, and why
+
+- **Microsoft Flight Simulator** (Steam 1250410, `query_mod_path_bespoke`).
+  `findModPath()` is `<InstalledPackagesPath>/Community`. It locates
+  `LocalCache` from `process.env.LOCALAPPDATA` (MS Store package folders) or
+  `%APPDATA%/Microsoft Flight Simulator` (Steam), statSync-probing each, then
+  parses `UserCfg.opt` there for `InstalledPackagesPath`: the content folder
+  the user picks on first launch (often another drive, since it holds the
+  100+ GB package download). No static (known folder, relative path) is
+  right: the Steam default `appdata:Microsoft Flight Simulator/Packages/Community`
+  silently misses every custom location, and a Windows drive path like
+  `D:\MSFS` is not expressible relative to a prefix user folder. Its
+  load-order-prefixed deployed names (`mergeMods` is a function), the
+  `layout.json` merge of `msfs-replacer`, and `registerGame` being gated on
+  win32 are also bespoke. Supporting it needs a native handler that reads
+  `UserCfg.opt` inside the prefix at deploy time. The shim never fakes env
+  vars (that would also change Code Vein, Blade & Sorcery and Stardew Valley
+  recordings, and its stubbed `readFileSync` returns `''`, which would make
+  the config-dependent path look static).
+- **Galactic Civilizations III** (Steam 976210, `query_mod_path_bespoke`).
+  `queryModPath()` is `Documents/My Games/GC3Crusade` if it exists, else
+  `Documents/My Games/GalCiv3`: decided by the filesystem, so not
+  declarative. Both candidates are the game's whole user-data folder (saves,
+  prefs, `Mods/`, `Factions/`), so even a handler that picked one would be
+  refused as `query_mod_path_whole_user_folder` (the `My Games/<Game>`
+  rule above). A subfolder-only definition does not work either: the
+  `galciv3installer` sends everything to `Mods/<file>` except `.faction`
+  files, which go to the sibling `Factions/`, and a custom definition has
+  one `mod_data_path` with no `..` routing out of it. Which of the two
+  folders the current Steam build uses also cannot be proven from the
+  extension. Needs a native handler that deploys `Mods/` and `Factions/`
+  separately.
+- **Neverwinter Nights 2** (`query_mod_path_whole_user_folder`). Refusing is
+  right: mods for NWN2 ship `override/`, `hak/` and `modules/` (the
+  extension's `moduleinstaller` routes `.mod` files to `modules/`, its
+  `nwn2-override-mod` type targets `override/`, and its `setup` creates both)
+  relative to `Documents/Neverwinter Nights 2`, which also holds `saves/`,
+  `localvault/` and the `.ini` settings. There is no dedicated mods
+  subfolder: `override/` alone would break `hak/`/`modules/` content.
+  Deploying over the whole folder would move saves to `_Core`. The extension
+  also records no Steam app id and discovers the game only via a Windows
+  registry key. Needs a native handler that deploys `override/`, `hak/` and
+  `modules/` individually.
 
 ## Bloodlines worked example (proven by the selftest)
 

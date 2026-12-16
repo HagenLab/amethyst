@@ -661,6 +661,9 @@ async function runExtension(extDir) {
         { platform: OTHER_PLATFORM, existsAll: true },
       ];
       const results = [];
+      // Call-time platform -> distinct variants, used only when
+      // queryModPath() is platform-keyed (see platform_known_folder).
+      const byPlatform = { [BASE_PLATFORM]: [], [OTHER_PLATFORM]: [] };
       let lastError = null;
       for (const s of scenarios) {
         setPlatform(s.platform);
@@ -672,18 +675,25 @@ async function runExtension(extDir) {
         if (r.ok && typeof r.value === 'string' && r.value) {
           const v = relativize(r.value) || r.value.replace(/\\/g, '/');
           if (!results.includes(v)) results.push(v);
+          if (!byPlatform[s.platform].includes(v)) byPlatform[s.platform].push(v);
         } else if (!r.ok) {
           lastError = r.error;
         }
       }
-      return { variants: results, error: lastError };
+      return { variants: results, byPlatform, error: lastError };
     }
 
     let executable = { value: null, status: 'bespoke', alternates: [] };
+    // Executables per call-time platform. A module-scope platform capture
+    // (second win32 load below) makes this unreliable, so it is then null.
+    let exeByPlatform = null;
     if (typeof f.executable === 'string') {
       executable = { value: relativize(f.executable) || f.executable, status: 'recorded', alternates: [] };
+      const v = executable.value.replace(/\\/g, '/');
+      exeByPlatform = { [BASE_PLATFORM]: [v], [OTHER_PLATFORM]: [v] };
     } else if (isFn(f.executable)) {
-      const { variants, error } = await probeExecutableVariants(f.executable, rawGame, discovery, rec);
+      const { variants, byPlatform, error } = await probeExecutableVariants(f.executable, rawGame, discovery, rec);
+      exeByPlatform = byPlatform;
       if (variants.length) {
         executable = { value: variants[0], status: 'recorded', alternates: variants.slice(1) };
       } else {
@@ -694,6 +704,7 @@ async function runExtension(extDir) {
       // '_x64.exe'`) cannot reveal the other platform's exe by probe-time
       // platform flips alone; reload once under win32 to harvest it.
       if (/const\s+\w+\s*=\s*process\.platform/.test(srcText) && executable.status === 'recorded') {
+        exeByPlatform = null;
         const rec2 = makeRecording();
         setPlatform(OTHER_PLATFORM);
         await loadPass(rec2);
@@ -726,17 +737,22 @@ async function runExtension(extDir) {
       } else if (r.ok && typeof r.value === 'string' && classifyKnownFolder(r.value)) {
         // One known user folder plus a relative remainder - but only if
         // that holds in every probe scenario. An extension that picks the
-        // folder by platform (Factorio: ~/.factorio on Linux, AppData on
-        // Windows) or by which folders exist (GalCiv3 Crusade vs base) has
-        // no single declarative answer and stays bespoke. Each scenario
+        // folder only by platform (Factorio: ~/.factorio on Linux, AppData
+        // on Windows) is recorded per platform (platform_known_folder); one
+        // that picks it by which folders exist (GalCiv3 Crusade vs base)
+        // has no declarative answer and stays bespoke. Each scenario
         // probes the loaded callback (call-time platform/fs checks) and the
         // callback from a fresh extension load under that scenario
         // (module-scope `const x = process.platform` / statSync captures).
         const seen = new Map();
+        const seenByPlatform = { [BASE_PLATFORM]: new Map(), [OTHER_PLATFORM]: new Map() };
+        let curPlatform = BASE_PLATFORM;
         const record = (rs) => {
           const shown = rs.ok ? String(rs.value).replace(/\\/g, '/') : `error: ${rs.error}`;
           const known = rs.ok ? classifyKnownFolder(rs.value) : null;
-          seen.set(known ? `${known.base}:${known.value}` : shown, known);
+          const key = known ? `${known.base}:${known.value}` : shown;
+          seen.set(key, known);
+          seenByPlatform[curPlatform].set(key, known);
         };
         const probeQmp = async (fn, self) => {
           let rs = await probe(fn, self, [discovery]);
@@ -750,6 +766,7 @@ async function runExtension(extDir) {
           { platform: OTHER_PLATFORM, existsAll: true },
         ]) {
           setPlatform(s.platform);
+          curPlatform = s.platform;
           rec.fsExistsAll = s.existsAll;
           record(await probeQmp(f.queryModPath, rawGame));
           rec.fsExistsAll = false;
@@ -770,15 +787,35 @@ async function runExtension(extDir) {
           setPlatform(BASE_PLATFORM);
         }
         const [only] = seen.values();
+        // Platform-keyed (Factorio): every scenario of one platform agrees
+        // on one known folder, only the platforms differ. Recorded per
+        // platform with that platform's executables, so a consumer can pick
+        // the Windows answer (inside a Proton prefix) and match only the
+        // Windows build. Folders that also depend on fs state stay bespoke.
+        const perPlatform = {};
+        for (const [p, m] of Object.entries(seenByPlatform)) {
+          const [one] = m.values();
+          if (m.size === 1 && one) perPlatform[p] = { base: one.base, value: one.value };
+        }
         if (seen.size === 1 && only) {
           queryModPath = { value: only.value, status: 'known_folder', base: only.base };
+        } else if (seen.size === 2 && perPlatform[BASE_PLATFORM] && perPlatform[OTHER_PLATFORM]) {
+          queryModPath = { value: null, status: 'platform_known_folder', platforms: perPlatform };
+          if (exeByPlatform && executable.status === 'recorded') executable.platforms = exeByPlatform;
+          const show = (p) => `${p}: ${perPlatform[p].base}:${perPlatform[p].value}`;
+          bespoke.push({
+            kind: 'query_mod_path_platform',
+            detail: `queryModPath() depends on process.platform (${show(BASE_PLATFORM)} | ${show(OTHER_PLATFORM)}); `
+              + 'recorded per platform: the win32 folder maps into a Proton/Wine prefix, the native '
+              + `${BASE_PLATFORM} folder (host user folder, outside any prefix) is not translated`,
+          });
         } else {
           bespoke.push({ kind: 'query_mod_path', detail: `queryModPath() result depends on platform or on which folders exist (${[...seen.keys()].join(' | ')}); not one known folder` });
         }
       } else if (r.ok && typeof r.value === 'string') {
         bespoke.push({ kind: 'query_mod_path', detail: `queryModPath() returned ${r.value} (outside the game folder and not under a known user folder: documents, appdata, localappdata, home)` });
       } else {
-        bespoke.push({ kind: 'query_mod_path', detail: r.ok ? 'queryModPath() probe did not return a string' : r.error });
+        bespoke.push({ kind: 'query_mod_path', detail: r.ok ? 'queryModPath() probe did not return a string' : `queryModPath() threw under the shim (it needs runtime-only input such as env vars or config files): ${r.error}` });
       }
     }
 

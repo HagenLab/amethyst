@@ -28,14 +28,32 @@
       "status": "recorded",
       "alternates": [
         "bin/x64/Factorio.exe"
-      ]
+      ],
+      "platforms": {
+        "linux": [
+          "bin/x64/factorio"
+        ],
+        "win32": [
+          "bin/x64/Factorio.exe"
+        ]
+      }
     },
     "required_files": [
       "data/core/graphics/factorio.ico"
     ],
     "query_mod_path": {
       "value": null,
-      "status": "bespoke"
+      "status": "platform_known_folder",
+      "platforms": {
+        "linux": {
+          "base": "home",
+          "value": ".factorio/mods"
+        },
+        "win32": {
+          "base": "appdata",
+          "value": "Factorio/mods"
+        }
+      }
     },
     "steam_app_ids": [
       "427520"
@@ -74,8 +92,8 @@
   "registrations": {},
   "bespoke": [
     {
-      "kind": "query_mod_path",
-      "detail": "queryModPath() result depends on platform or on which folders exist (home:.factorio/mods | appdata:Factorio/mods); not one known folder"
+      "kind": "query_mod_path_platform",
+      "detail": "queryModPath() depends on process.platform (linux: home:.factorio/mods | win32: appdata:Factorio/mods); recorded per platform: the win32 folder maps into a Proton/Wine prefix, the native linux folder (host user folder, outside any prefix) is not translated"
     },
     {
       "kind": "query_path",
