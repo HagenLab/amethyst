@@ -4,12 +4,53 @@
   "commit_date": "2026-11-23",
   "license": "GPL-3.0",
   "copyright": "ChemBoy1 (ChemGuy1611/ChemBoy1-Vortex-Games)",
-  "note": "Vortex game extensions that ship only as Nexus community extensions (not in Nexus-Mods/vortex-games). Each entry is fetched file-by-file at the pinned commit (the repo is large) and recorded by the same shim. Bump deliberately: edit the commit, regenerate, review the diff, commit together.",
+  "note": "Vortex game extensions that ship only as Nexus community extensions (not in Nexus-Mods/vortex-games). Top-level repo/commit/commit_date/license/copyright are the defaults; an extension entry may override them with its own. Files are fetched from <dir>/ in the repo unless the entry sets `repo_subdir` (\"\" = repo root). Each entry is fetched file-by-file at its pinned commit and recorded by the same shim. `replaces_vortex_games_stub` drops the vortex-games registerGameStub placeholder of the same dir in favour of the real extension. `build` entries ship TypeScript: build-community.js transpiles them with the pinned typescript version before recording. Bump deliberately: edit the commit, regenerate, review the diff, commit together.",
   "extensions": [
     {
       "dir": "game-deusex",
       "nexus_extension": "https://www.nexusmods.com/site/mods/1462",
-      "files": ["index.js", "info.json", "moddb_browser.js", "base_browser.js"]
+      "files": [
+        "index.js",
+        "info.json",
+        "moddb_browser.js",
+        "base_browser.js"
+      ]
+    },
+    {
+      "dir": "game-palworld",
+      "repo": "Nexus-Mods/game-palworld",
+      "commit": "16850505152c67b0a4322a4c1ae4cdb5fd69d9e5",
+      "commit_date": "2026-08-11",
+      "repo_subdir": "",
+      "license": "GPL-3.0",
+      "copyright": "Black Tree Gaming Ltd. and Nexus Mods contributors (Nexus-Mods/game-palworld)",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/770",
+      "replaces_vortex_games_stub": true,
+      "entry": "src/index.ts",
+      "build": {
+        "typescript": "4.9.5",
+        "tsconfig": "tsconfig.json",
+        "root": "src"
+      },
+      "files": [
+        "package.json",
+        "tsconfig.json",
+        "src/index.ts",
+        "src/actions.ts",
+        "src/common.ts",
+        "src/downloader.ts",
+        "src/installers.ts",
+        "src/migrations.ts",
+        "src/modTypes.ts",
+        "src/modsFile.ts",
+        "src/reducers.ts",
+        "src/selectors.ts",
+        "src/stopPatterns.ts",
+        "src/types.ts",
+        "src/unrealPakParser.ts",
+        "src/util.ts",
+        "src/views/Settings.tsx"
+      ]
     }
   ]
 }

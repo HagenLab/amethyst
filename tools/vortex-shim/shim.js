@@ -349,6 +349,16 @@ function makeModuleStubs(rec) {
       return String(str).replace(/\{([0-9a-zA-Z_]+)\}/g, (_m, k) => (vals[k] === undefined || vals[k] === null ? '' : String(vals[k])));
     },
     'relaxed-json': { parse: (s) => JSON.parse(s) },
+    // Nexus-Mods/game-palworld imports axios for its UE4SS GitHub release
+    // download. Recording never touches the network: every request rejects.
+    'axios': (() => {
+      const offline = () => Promise.reject(new Error('axios unavailable in shim (no network while recording)'));
+      const axios = Object.assign(offline, {
+        get: offline, post: offline, head: offline, request: offline,
+        create: () => axios, isAxiosError: () => false,
+      });
+      return { __esModule: true, default: axios, ...axios };
+    })(),
     'uuid': { v4: () => '00000000-0000-0000-0000-000000000000', v1: () => '00000000-0000-0000-0000-000000000000' },
     'big.js': makePermissive('big.js'),
     'fs-extra': makeFsStub(rec),
