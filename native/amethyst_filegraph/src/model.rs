@@ -122,7 +122,7 @@ impl<T> Index<usize> for CatalogRows<T> {
 pub const API_VERSION: u32 = 13;
 pub const SCHEMA_VERSION: u32 = 10;
 pub const ENGINE_REVISION: u64 = 1;
-pub const RULES_REVISION: u64 = 19;
+pub const RULES_REVISION: u64 = 20;
 
 pub fn normalise_mod_key(name: &str) -> &str {
     match name {

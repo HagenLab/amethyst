@@ -26,8 +26,91 @@ LIST_FIELDS = (
 BOOL_FIELDS = (
     "mod_auto_strip_until_required", "mod_install_as_is_if_no_match",
     "restore_before_deploy", "normalize_folder_case", "editable",
+    "mod_folder_per_mod",
 )
 MAP_FIELDS = ("wine_dll_overrides", "custom_frameworks", "filemap_casing_pins")
+
+_SPECIAL_MOD_NAMES = frozenset({"[overwrite]", "[root_folder]"})
+
+
+def safe_mod_folder_name(value) -> str:
+    """Return *value* when it is one safe folder component, else ``""``.
+
+    Per-mod deployment folders come from mod names, so reject empty names,
+    dot components, path separators and NUL/control characters instead of
+    letting a staged name escape its destination or nest paths.
+    """
+    if not isinstance(value, str):
+        return ""
+    if not value.strip() or value in (".", ".."):
+        return ""
+    if any(ch in value for ch in "/\\") or any(
+            ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return ""
+    return value
+
+
+def paths_need_per_mod_folder(paths) -> bool:
+    """Return True unless every relative path already shares one top folder."""
+    top_dir: str | None = None
+    for raw in paths:
+        normalized = str(raw).replace("\\", "/").lstrip("/")
+        if not normalized:
+            continue
+        if "/" not in normalized:
+            return True
+        first = normalized.split("/", 1)[0].casefold()
+        if top_dir is None:
+            top_dir = first
+        elif first != top_dir:
+            return True
+    return False
+
+
+def filter_per_mod_subdirs(subdirs: dict[str, str], mod_paths) -> dict[str, str]:
+    """Drop mods whose deployed paths already share one top-level folder."""
+    if not subdirs:
+        return {}
+    needs_wrap: dict[str, bool] = {}
+    top_dirs: dict[str, str] = {}
+    for mod_name, rel in mod_paths:
+        if mod_name not in subdirs or needs_wrap.get(mod_name):
+            continue
+        normalized = str(rel).replace("\\", "/").lstrip("/")
+        if not normalized:
+            continue
+        if "/" not in normalized:
+            needs_wrap[mod_name] = True
+            continue
+        first = normalized.split("/", 1)[0].casefold()
+        prev = top_dirs.get(mod_name)
+        if prev is None:
+            top_dirs[mod_name] = first
+        elif prev != first:
+            needs_wrap[mod_name] = True
+    return {
+        mod_name: subdir
+        for mod_name, subdir in subdirs.items()
+        if needs_wrap.get(mod_name)
+    }
+
+
+def per_mod_folder_subdirs(entries, log_fn=None) -> dict[str, str]:
+    """Map enabled ordinary modlist entries to their own folder name."""
+    _log = log_fn or (lambda _message: None)
+    subdirs: dict[str, str] = {}
+    for entry in entries or ():
+        if getattr(entry, "is_separator", False) or not getattr(entry, "enabled", False):
+            continue
+        name = str(getattr(entry, "name", "") or "")
+        if name.casefold() in _SPECIAL_MOD_NAMES:
+            continue
+        folder = safe_mod_folder_name(name.strip())
+        if not folder:
+            _log(f"  WARN: ignoring unsafe per-mod folder name {name!r}")
+            continue
+        subdirs[name] = folder
+    return subdirs
 
 
 def definition_schema():
@@ -110,6 +193,8 @@ def validate_definition(value):
     for key in BOOL_FIELDS:
         if key in result and type(result[key]) is not bool:
             raise ValueError(f"{key} must be a boolean.")
+    if result.get("mod_folder_per_mod") and result.get("deploy_type", "standard") == "ue5":
+        raise ValueError("mod_folder_per_mod is not supported with deploy_type ue5.")
     for key in LIST_FIELDS:
         if key not in result:
             continue

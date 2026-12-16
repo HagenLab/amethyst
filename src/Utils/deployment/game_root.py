@@ -42,6 +42,7 @@ def deploy_filemap_to_root(
     mode: LinkMode = LinkMode.HARDLINK,
     strip_prefixes: set[str] | None = None,
     per_mod_strip_prefixes: dict[str, list[str]] | None = None,
+    per_mod_subdirs: dict[str, str] | None = None,
     log_fn=None,
     progress_fn=None,
     exclude: set[str] | None = None,
@@ -68,6 +69,9 @@ def deploy_filemap_to_root(
     mode          - transfer method
     strip_prefixes - forwarded to source-file resolution (same as deploy_filemap)
     per_mod_strip_prefixes - optional dict mod name -> list of strip folders
+    per_mod_subdirs - optional mapping of mod name to one destination folder
+                     below game_root (normal non-projected rows only; explicit
+                     separator/custom destinations are already excluded)
     log_fn        - optional logging callable
     progress_fn   - optional callable(done: int, total: int)
     path_remap    - optional dict of prefix replacements applied to dest paths
@@ -97,6 +101,15 @@ def deploy_filemap_to_root(
     _log = _safe_log(log_fn)
     _strip = {p.lower() for p in strip_prefixes} if strip_prefixes else set()
     _per_mod = per_mod_strip_prefixes or {}
+    from Utils.games.custom_definitions import safe_mod_folder_name
+    _per_subdir: dict[str, str] = {}
+    for _subdir_mod, _raw_subdir in (per_mod_subdirs or {}).items():
+        _subdir = safe_mod_folder_name(str(_raw_subdir).strip())
+        if not _subdir:
+            _log(f"  WARN: ignoring unsafe deployment subdirectory "
+                 f"{_raw_subdir!r} for {_subdir_mod!r}")
+            continue
+        _per_subdir[_subdir_mod] = _subdir
     _remap: list[tuple[str, str]] = []
     if path_remap:
         for old, new in path_remap.items():
@@ -121,7 +134,7 @@ def deploy_filemap_to_root(
     if backup_dir.exists():
         shutil.rmtree(backup_dir)
 
-    already_seen: set[str] = set()
+    already_seen: set = set()
     already_seen_dst: set[str] = set()  # dedup by final destination path (after all remaps)
     placed_lower: set[str] = set()
     placed_log:   list[str] = []
@@ -179,10 +192,13 @@ def deploy_filemap_to_root(
 
     for rel_str, mod_name, projected_rel, projected_source in _rows:
         rel_lower = rel_str.lower()
+        _package_subdir = (
+            None if projected_destinations else _per_subdir.get(mod_name))
         if not projected_destinations:
-            if rel_lower in already_seen:
+            dedup_key = (mod_name, rel_lower) if _package_subdir else rel_lower
+            if dedup_key in already_seen:
                 continue
-            already_seen.add(rel_lower)
+            already_seen.add(dedup_key)
         if exclude and rel_lower in exclude:
             continue
         line_idx += 1
@@ -202,6 +218,15 @@ def deploy_filemap_to_root(
                 if dst_rel_lower.endswith(old_ext):
                     dst_rel = dst_rel[: len(dst_rel) - len(old_ext)] + new_ext
                     break
+        # Isolate ordinary mods in their own folder. Explicit separator/custom
+        # destinations are excluded earlier; projected destinations already
+        # carry the folder from the filegraph route.
+        if _package_subdir:
+            _first_segment = dst_rel.split("/", 1)[0]
+            # A bare file named like the folder ("PackA") is not already inside it.
+            if ("/" not in dst_rel
+                    or _first_segment.casefold() != _package_subdir.casefold()):
+                dst_rel = f"{_package_subdir}/{dst_rel}"
 
         # Skip if a higher-priority entry already resolved to the same destination
         # (e.g. a mod ships both a .tex.34 and a .tex.10 for the same file, or two

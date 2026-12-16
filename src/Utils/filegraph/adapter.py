@@ -246,6 +246,7 @@ class GameCandidateAdapter:
         self._top_level_exempt: set[str] = set()
         self._normalize_folder_case = True
         self._per_mod_deploy: dict[str, Path] = {}
+        self._per_mod_subdirs: dict[str, str] = {}
         self._handler_mod_deploy: dict[str, tuple] = {}
         self._raw_route_mods: set[str] = set()
         self._rules_hash_cache: bytes | None = None
@@ -258,6 +259,22 @@ class GameCandidateAdapter:
     def _record_scan_time(self, phase: str, started: float) -> None:
         self.scan_timings[phase] = (
             self.scan_timings.get(phase, 0.0) + time.perf_counter() - started)
+
+    def _load_per_mod_subdirs(self) -> None:
+        # Folder-per-mod names depend on the current enabled state, so this
+        # must run on toggles too (not only on a full rules refresh).
+        try:
+            if getattr(self.game, "mod_folder_per_mod", False):
+                from Utils.mods.modlist import read_modlist
+                from Utils.games.custom_definitions import per_mod_folder_subdirs
+                self._per_mod_subdirs = per_mod_folder_subdirs(
+                    read_modlist(self.profile_dir / "modlist.txt"),
+                    log_fn=self.log)
+            else:
+                self._per_mod_subdirs = {}
+        except Exception as exc:
+            self.log(f"Per-mod folder scan warning: {exc}")
+            self._per_mod_subdirs = {}
 
     def _refresh_profile_rules(self) -> None:
         self._vortex_instructions.clear()
@@ -292,6 +309,7 @@ class GameCandidateAdapter:
             self._per_mod_strips = load_per_mod_strip_prefixes(self.profile_dir)
         except Exception:
             self._per_mod_strips = {}
+        self._load_per_mod_subdirs()
         try:
             from Utils.deployment.shared import (
                 expand_separator_deploy_paths, expand_separator_raw_deploy,
@@ -468,6 +486,8 @@ class GameCandidateAdapter:
             "deploy_path_remap": getattr(game, "mod_deploy_path_remap", {}),
             "deploy_extension_remap": getattr(
                 game, "pak_hash_extension_remap", {}),
+            "mod_folder_per_mod": bool(
+                getattr(game, "mod_folder_per_mod", False)),
             "casing": getattr(game, "filemap_casing", "upper"),
             "pins": getattr(game, "filemap_casing_pins", None),
             "normalize": self._normalize_folder_case,
@@ -498,6 +518,7 @@ class GameCandidateAdapter:
             "root_files": sorted(self._raw_root_files.get(mod_name, ())),
             "excluded": sorted(self._raw_excluded.get(mod_name, ())),
             "deploy": self._per_mod_deploy.get(mod_name),
+            "per_mod_folder": self._per_mod_subdirs.get(mod_name, ""),
             "handler_mod_deploy": self._handler_mod_deploy.get(mod_name),
             "raw_deploy": mod_name in self._raw_route_mods,
             "top_level_exempt": mod_name in self._top_level_exempt,
@@ -871,10 +892,27 @@ class GameCandidateAdapter:
                         mods_target, _wire_path(destination), destination, basename,
                         deploy_remap=False)]
 
+        per_mod_folder = (
+            self._per_mod_subdirs.get(mod_name)
+            if mod_name not in self._per_mod_deploy
+            and mod_name not in self._raw_route_mods
+            else None
+        )
+        if per_mod_folder:
+            from Utils.games.custom_definitions import paths_need_per_mod_folder
+            if not paths_need_per_mod_folder(normal):
+                per_mod_folder = None
         for path in normal:
             key = path.lower()
             if key not in out:
-                full = self._join(data_prefix, path)
+                relative = path
+                if per_mod_folder:
+                    normalized = path.replace("\\", "/")
+                    first_segment = normalized.split("/", 1)[0]
+                    if ("/" not in normalized
+                            or first_segment.casefold() != per_mod_folder.casefold()):
+                        relative = f"{per_mod_folder}/{normalized}"
+                full = self._join(data_prefix, relative)
                 out[key] = [_Route(target, _wire_path(full), full, path)]
 
         # BaseGame path/extension remaps are destination-only: the staged
@@ -1555,6 +1593,7 @@ class GameCandidateAdapter:
             self._refresh_profile_rules()
         else:
             self._refresh_blacklist()
+            self._load_per_mod_subdirs()
         try:
             from Utils.mods.modlist import read_modlist
             ordered = [

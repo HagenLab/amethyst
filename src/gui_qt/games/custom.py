@@ -696,6 +696,11 @@ class CustomGameView(QWidget):
                "across mods are unified to a single casing. Disable for "
                "Linux-native games where folder casing is significant."),
             default=True)
+        _render_toggle(
+            g, "mod_folder_per_mod", _T("Folder Per Mod"),
+            _T("Deploy each ordinary enabled mod under its own folder named "
+               "after the mod, matching Vortex games with merge_mods disabled. "
+               "Leave off to merge all mods into the shared deploy folder."))
 
         # Filemap casing strategy.
         self._casing_combo = QComboBox()
@@ -847,6 +852,12 @@ class CustomGameView(QWidget):
         self._dp_label.setToolTip(tip)
         self._dp_mark.setToolTip(tip)
         self._data_path_edit.setToolTip(tip)
+        per_mod_toggle = self._adv_toggles.get("mod_folder_per_mod")
+        if per_mod_toggle is not None:
+            is_ue5 = deploy == "ue5"
+            per_mod_toggle.setEnabled(not is_ue5)
+            if is_ue5:
+                per_mod_toggle.setChecked(False)
 
     def _current_deploy_type(self) -> str:
         for value, rb in self._deploy_buttons.items():
@@ -1122,6 +1133,9 @@ class CustomGameView(QWidget):
             bool(e.get("restore_before_deploy", True)))
         self._adv_toggles["normalize_folder_case"].setChecked(
             bool(e.get("normalize_folder_case", True)))
+        self._adv_toggles["mod_folder_per_mod"].setChecked(
+            False if e.get("deploy_type") == "ue5"
+            else bool(e.get("mod_folder_per_mod", False)))
 
         casing_idx = self._casing_combo.findData(
             e.get("filemap_casing", "upper"))
@@ -1182,6 +1196,7 @@ class CustomGameView(QWidget):
                 or edits["conflict_ignore_foldernames"].text().strip()
                 or not toggles["restore_before_deploy"].isChecked()
                 or not toggles["normalize_folder_case"].isChecked()
+                or toggles["mod_folder_per_mod"].isChecked()
                 or (self._casing_combo.currentData() or "upper") != "upper"
                 or self._dll_edit.toPlainText().strip()):
             self._sec_conflicts.expand()
@@ -1297,6 +1312,10 @@ class CustomGameView(QWidget):
                 self._adv_toggles["restore_before_deploy"].isChecked(),
             "normalize_folder_case":
                 self._adv_toggles["normalize_folder_case"].isChecked(),
+            "mod_folder_per_mod": (
+                False if deploy == "ue5"
+                else self._adv_toggles["mod_folder_per_mod"].isChecked()
+            ),
             "filemap_casing":
                 self._casing_combo.currentData() or "upper",
             "wine_dll_overrides": _parse_dll_text(self._dll_edit.toPlainText()),
