@@ -19,6 +19,11 @@ isolated fake game, Proton prefix, and XDG directories across five areas:
    loose-DLL mods, ``deploy.start``, ``restore.start``.
 5. Nexus search/browse (``nexus.mods.search.start`` without credentials) and
    ``collections.*`` error/validation/export-import flows.
+6. Factorio / Dragon Age: Origins prefix known-folder deploys.
+7. Shadowrun Returns (bundled Vortex manifest): ``mods.create.start``, files
+   written into the mods outside Amethyst, ``mods.refresh.start``, then
+   ``deploy.start`` places the content pack under ``ContentPacks/`` and the
+   root-folder mod in the game root; ``restore.start``.
 
 Usage::
 
@@ -315,8 +320,68 @@ def _reopen_client(client: HeadlessClient, *, timeout: float = 45.0) -> Headless
     return reopened
 
 
+def run_external_mod_files_scenario(client: HeadlessClient, games_root: Path) -> None:
+    """Shadowrun Returns (Vortex manifest): mods filled outside Amethyst deploy after ``mods.refresh.start``.
+
+    This is the Vortex Bridge's Vortex -> Amethyst migration: it makes empty mods with ``mods.create.start`` and
+    hardlinks Vortex's staged files into them. Deploy reads Amethyst's file catalogue, which only Amethyst's own
+    writes update, so without ``mods.refresh.start`` such a deploy placed 0 mod files.
+    """
+    game = "shadowrunreturns"
+    sr_vortex = client.call("games.custom.vortex.definition", {"game": game})
+    sr_def = client.call("games.custom.validate", {"definition": sr_vortex["definition"]})["definition"]
+    sr_plan = client.call("games.custom.save.plan", {"definition": sr_def})
+    client.run_job("games.custom.save.start", {"confirm": True, "definition": sr_def, "revision": sr_plan["revision"]})
+    sr_dir = games_root / "Shadowrun Returns"
+    packs = sr_dir / "Shadowrun_Data" / "StreamingAssets" / "ContentPacks"
+    (packs / "Core").mkdir(parents=True)
+    (packs / "Core" / "project.cpack.bytes").write_text("vanilla campaign")
+    (sr_dir / "Shadowrun.exe").write_bytes(b"MZ" + b"\x00" * 64)
+    client.run_job("games.configure.start", {"game": game, "game_path": str(sr_dir)})
+
+    profile = {"game": game, "profile": "default"}
+    for name, root_folder in (("Life on a Limb", False), ("Voice Pack", True)):
+        revision = client.call("mods.list", profile)["group_revision"]
+        client.run_job("mods.create.start", {**profile, "name": name, "revision": revision, "position": "top",
+                                             "enabled": True, "root_folder": root_folder})
+    folders = {m["name"]: Path(m["path"]) for m in client.call("mods.list", profile)["mods"]
+               if m.get("kind") != "separator"}
+    pack = "Shadowrun Identity - Life on a Limb-17-0-5275"   # Vortex's per-mod folder (mergeMods: false)
+    external = {
+        folders["Life on a Limb"] / pack / "project.cpack.bytes": "limb project",
+        folders["Life on a Limb"] / pack / "art" / "limb.png": "png",
+        folders["Voice Pack"] / "dinput8.dll": "MZ doorstop",
+        folders["Voice Pack"] / "BepInEx" / "plugins" / "VoicePack.dll": "MZ voice",
+    }
+    for path, text in external.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    refreshed = client.run_job("mods.refresh.start", {**profile, "mods": ["Life on a Limb", "Voice Pack"]})
+    result = refreshed["job"]["result"]
+    assert sorted(result["refreshed"]) == ["Life on a Limb", "Voice Pack"], result
+    assert result["unchanged"] == [] and result["needs_deployment"] is True, result
+    again = client.run_job("mods.refresh.start", {**profile, "mods": ["Life on a Limb", "Voice Pack"]})
+    assert sorted(again["job"]["result"]["unchanged"]) == ["Life on a Limb", "Voice Pack"], again["job"]["result"]
+    missing = client.run_job("mods.refresh.start", {**profile, "mods": ["Not Installed"]}, allow_failure=True)
+    assert missing["job"]["state"] == "failed", missing["job"]
+
+    client.run_job("deploy.start", profile)
+    assert (packs / pack / "project.cpack.bytes").read_text() == "limb project"
+    assert (packs / pack / "art" / "limb.png").read_text() == "png"
+    assert (packs / "Core" / "project.cpack.bytes").read_text() == "vanilla campaign"
+    assert (sr_dir / "dinput8.dll").read_text() == "MZ doorstop"
+    assert (sr_dir / "BepInEx" / "plugins" / "VoicePack.dll").read_text() == "MZ voice"
+    assert not (packs / "dinput8.dll").exists() and not (packs / "project.cpack.bytes").exists()
+
+    client.run_job("restore.start", profile)
+    assert not (packs / pack).exists()
+    assert not (sr_dir / "dinput8.dll").exists()
+    assert (packs / "Core" / "project.cpack.bytes").read_text() == "vanilla campaign"
+
+
 def run_appimage_e2e(appimage: Path) -> None:
-    """Execute all 6 E2E verification scenarios against *appimage* in a temp dir."""
+    """Execute all 7 E2E verification scenarios against *appimage* in a temp dir."""
     if not appimage.is_file():
         raise FileNotFoundError(f"AppImage not found: {appimage}")
     appimage.chmod(appimage.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -960,6 +1025,10 @@ def run_appimage_e2e(appimage: Path) -> None:
                 isolated_home / "Documents" / "BioWare" / "Dragon Age" / "packages" / "core" / "override" / "decoy.txt",
             ]
             print("[ok] 6. Factorio (platform_known_folder) & DAO (known_folder) pfx persistence, reload, deploy/restore")
+
+            # 7. Shadowrun Returns: mod files written outside Amethyst, mods.refresh.start, deploy
+            run_external_mod_files_scenario(client, games_root)
+            print("[ok] 7. Shadowrun Returns (mods.create + external files, mods.refresh.start, deploy, restore)")
         finally:
             rc = client.close()
             if rc != 0:

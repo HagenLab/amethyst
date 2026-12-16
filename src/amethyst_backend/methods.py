@@ -384,6 +384,8 @@ REGISTRY = MappingProxyType({
         lambda service, params: service._start_mod_files(params, edit=True), effect='write'),
     'mods.create.start': Method('game name profile revision', 'enabled position root_folder', 'Create an empty mod at version `1.0`, preserving anchored groups and refreshing the native catalogue and affected Profile Groups.',
         lambda service, params: service._start_create_mod(params), effect='write'),
+    'mods.refresh.start': Method('game mods profile', '', 'Re-read staged mod folders whose files changed outside Amethyst into the file catalogue, then refresh every affected profile and plugin list.',
+        lambda service, params: service._start_refresh_mods(params), effect='write'),
     'mods.nexus.get.start': Method('game mods profile', '', 'Read live account endorsement/tracking state, selected owners, cached flags, and an action revision.',
         lambda service, params: service._start_get_nexus_actions(params)),
     'mods.nexus.action.start': Method('action confirm game mods profile revision', '', 'Endorse, abstain, track, or untrack selected Nexus identities, verify live state, and report partial results.',
