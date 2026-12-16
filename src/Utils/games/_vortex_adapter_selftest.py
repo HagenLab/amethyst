@@ -1092,6 +1092,18 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(dao["native_match"], "nexus_domain")
         self.assertEqual([h["handler_id"] for h in dao["native_handlers"]], ["dragon_age_origins"])
         self.assertEqual(by_id["dragonage2"]["native_handlers"], [])
+        # Issue #22 native handlers cover the remaining bespoke/whole-folder games.
+        for game_id, handler_id in (
+            ("microsoftflightsimulator", "microsoft_flight_simulator"),
+            ("galacticcivilizations3", "galactic_civilizations_3"),
+            ("neverwinter2", "neverwinter_nights_2"),
+        ):
+            self.assertEqual(by_id[game_id]["result"], NATIVE_RESULT)
+            self.assertEqual([h["handler_id"] for h in by_id[game_id]["native_handlers"]], [handler_id])
+        self.assertEqual(by_id["factorio"]["result"], "pass")
+        self.assertEqual([h["handler_id"] for h in by_id["factorio"]["native_handlers"]], ["factorio_native"])
+        self.assertEqual(counts["covered_by_native_handler"], 8)
+        self.assertEqual(counts["not_covered"], 2)
         # Adapter passes are never relabelled; the three totals partition all rows.
         self.assertEqual(by_id["vampirebloodlines"]["result"], "pass-with-bespoke-handler")
         self.assertEqual(
