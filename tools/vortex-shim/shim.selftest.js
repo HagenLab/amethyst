@@ -262,6 +262,27 @@ check('node fs: builtin fs is not listed as an external module',
   !!nodeFs && !nodeFs.external_modules.includes('fs'), JSON.stringify(nodeFs && nodeFs.external_modules));
 check('node fs: writes to the fake game folder are dropped', !fs.existsSync('/__GAME__/should-not-be-written'));
 
+// Which Node-fs paths are fake: the fake roots and any Windows drive path,
+// except the extension's own directory (a drive path on a Windows host).
+{
+  const { isVirtualPath } = require('./shim');
+  const extOnWin = 'c:/users/dev/vortex-community/game-x';
+  const vcases = [
+    ['/__GAME__/Binaries/Game.exe', null, true],
+    ['/__WINPROFILE__/Documents/My Games', null, true],
+    ['C:\\Program Files (x86)\\Steam\\steamapps', null, true],
+    ['/tmp/vortex-community/game-x/info.json', '/tmp/vortex-community/game-x', false],
+    ['C:\\Users\\Dev\\vortex-community\\game-x\\info.json', extOnWin, false],
+    ['C:\\Users\\Dev\\vortex-community\\game-xy\\info.json', extOnWin, true],
+    ['C:\\Games\\Game.exe', extOnWin, true],
+    [Buffer.from('/__GAME__/x'), null, true],
+    [3, null, false],
+  ];
+  for (const [p, realDir, want] of vcases) {
+    check(`isVirtualPath(${String(p)}, ${realDir})`, isVirtualPath(p, realDir) === want);
+  }
+}
+
 // Bundled npm deps the shim does not stub become permissive stubs flagged
 // as stubbed_module; `import * as React` namespace imports of module stubs
 // keep their members (class extends React.Component); js-yaml is stubbed.

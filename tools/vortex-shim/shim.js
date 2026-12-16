@@ -201,16 +201,25 @@ function makeFsStub(rec) {
 
 // Fake roots the stubs hand out (game, Windows profile, Vortex/electron
 // dirs) plus any Windows drive path: Node's own fs must never answer for
-// them from the generator host.
+// them from the generator host. The extension's own directory is always
+// real, also on a Windows generator host where it is itself a drive path.
 const NODE_BUILTIN_STUBS = new Set(['fs', 'node:fs', 'fs/promises', 'node:fs/promises']);
-const VIRTUAL_ROOTS =['/__GAME__', '/__WINPROFILE__', '/__VORTEX__', '/__ELECTRON__'];
+const VIRTUAL_ROOTS = ['/__GAME__', '/__WINPROFILE__', '/__VORTEX__', '/__ELECTRON__'];
 
-function isVirtualPath(p) {
+function normalizeFsArg(p) {
   let s = p;
   if (Buffer.isBuffer(s)) s = s.toString();
   else if (s instanceof URL) s = s.protocol === 'file:' ? s.pathname : '';
-  if (typeof s !== 'string') return false;
-  s = s.replace(/\\/g, '/');
+  return typeof s === 'string' ? s.replace(/\\/g, '/') : null;
+}
+
+function isVirtualPath(p, realDir) {
+  const s = normalizeFsArg(p);
+  if (s === null) return false;
+  if (realDir) {
+    const lower = s.toLowerCase();
+    if (lower === realDir || lower.startsWith(`${realDir}/`)) return false;
+  }
   return /^[A-Za-z]:\//.test(s) || VIRTUAL_ROOTS.some((r) => s === r || s.startsWith(`${r}/`));
 }
 
@@ -222,7 +231,8 @@ function isVirtualPath(p) {
 // instead of the generator host's filesystem. Writes to fake paths are
 // dropped. Paths outside the fake roots (the extension's own files under
 // __dirname, e.g. info.json) go to the real fs.
-function makeNodeFsStub(rec) {
+function makeNodeFsStub(rec, extDir) {
+  const realDir = extDir ? normalizeFsArg(path.resolve(extDir)).replace(/\/+$/, '').toLowerCase() : null;
   const real = fs;
   const statResult = () => ({
     isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false,
@@ -245,7 +255,7 @@ function makeNodeFsStub(rec) {
     const f = syncImpl[name];
     return f ? f(p) : undefined; // writes, watchers, streams: no-op
   };
-  const touchesVirtual = (args) => args.slice(0, 2).some(isVirtualPath);
+  const touchesVirtual = (args) => args.slice(0, 2).some((a) => isVirtualPath(a, realDir));
   const promises = new Proxy(real.promises, {
     get(t, prop) {
       const v = t[prop];
@@ -408,14 +418,14 @@ function makeApi(rec, vortexApi) {
 // ---------------------------------------------------------------------------
 // Module stubs
 // ---------------------------------------------------------------------------
-function makeModuleStubs(rec) {
+function makeModuleStubs(rec, extDir = null) {
   const vortexApi = makeVortexApi(rec);
   class IniParser {
     read() { return Promise.resolve({ data: {} }); }
     write() { return Promise.resolve(undefined); }
   }
   class WinapiFormat {}
-  const nodeFs = makeNodeFsStub(rec);
+  const nodeFs = makeNodeFsStub(rec, extDir);
   const semverStub = new Proxy({}, {
     get(_t, prop) {
       if (prop === 'coerce') {
@@ -677,7 +687,7 @@ async function runExtension(extDir) {
   // in a module-scope const, a second win32 pass to harvest the other
   // platform's executable variant.
   async function loadPass(recPass) {
-    const stubs = makeModuleStubs(recPass);
+    const stubs = makeModuleStubs(recPass, extDir);
     const vortexApi = stubs['vortex-api'];
     const apiPass = makeApi(recPass, vortexApi);
     const contextPass = makeContext(recPass, apiPass);
@@ -1115,4 +1125,4 @@ async function runExtension(extDir) {
   };
 }
 
-module.exports = { runExtension, FAKE_GAME, classifyKnownFolder, knownFolderPath };
+module.exports = { runExtension, FAKE_GAME, classifyKnownFolder, knownFolderPath, isVirtualPath };
