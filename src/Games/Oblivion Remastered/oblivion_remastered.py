@@ -23,16 +23,17 @@ Plugins.txt is managed by the plugin panel (extensions: .esp, .esm).
 from __future__ import annotations
 
 import filecmp
+import json
 import os
 import shutil
 import tempfile
 from pathlib import Path
 
-from Games.ue5_game import UE5Game, UE5Rule
+from Games.ue5_game import UE5Game, UE5Rule, _VANILLA_BACKUP_DIR
 from Games.Bethesda.bethesda_ini import _read_ini_key, _set_ini_key
 from Utils.deployment import CustomRule, LinkMode
 from Utils.config_paths import get_profiles_dir
-from Utils.atomic_write import write_atomic
+from Utils.atomic_write import write_atomic, write_atomic_text
 
 # Plugins.txt lives here inside the game root (OblivionRemastered/)
 _PLUGINS_TXT_GAME_REL = Path("Content/Dev/ObvData/Data/Plugins.txt")
@@ -424,14 +425,162 @@ class OblivionRemastered(UE5Game):
         return _PROFILES_DIR / self.name / "mods"
 
     # -----------------------------------------------------------------------
-    # Deploy / restore (adds Plugins.txt symlink)
+    # Deploy / restore (manages Data/Plugins.txt with original backup)
     # -----------------------------------------------------------------------
+
+    _PLUGINS_TXT_BACKUP_DIR = "oblivion_plugins_txt_backup"
+    _PLUGINS_TXT_STATE_NAME = "state.json"
+    _PLUGINS_TXT_ORIGINAL_NAME = "original"
 
     def _plugins_txt_target(self) -> Path | None:
         game_path = self.get_game_path()
         if game_path is None:
             return None
         return game_path / _PLUGINS_TXT_GAME_REL
+
+    def _plugins_txt_backup_dir(self) -> Path:
+        return self.get_profile_root() / self._PLUGINS_TXT_BACKUP_DIR
+
+    def _read_plugins_txt_state(self) -> dict | None:
+        state_path = self._plugins_txt_backup_dir() / self._PLUGINS_TXT_STATE_NAME
+        if not state_path.is_file():
+            return None
+        try:
+            data = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _write_plugins_txt_state(
+        self, *, had_original: bool, original_name: str | None,
+    ) -> None:
+        backup_dir = self._plugins_txt_backup_dir()
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "managed": True,
+            "had_original": had_original,
+            "original_name": original_name,
+        }
+        write_atomic_text(
+            backup_dir / self._PLUGINS_TXT_STATE_NAME,
+            json.dumps(payload, indent=2) + "\n",
+        )
+
+    def _clear_plugins_txt_backup_state(self) -> None:
+        backup_dir = self._plugins_txt_backup_dir()
+        (backup_dir / self._PLUGINS_TXT_ORIGINAL_NAME).unlink(missing_ok=True)
+        (backup_dir / self._PLUGINS_TXT_STATE_NAME).unlink(missing_ok=True)
+        try:
+            if backup_dir.is_dir() and not any(backup_dir.iterdir()):
+                backup_dir.rmdir()
+        except OSError:
+            pass
+
+    @staticmethod
+    def _find_existing_plugins_txt(directory: Path, filename: str) -> Path | None:
+        exact = directory / filename
+        if exact.is_file() and not exact.is_symlink():
+            return exact
+        wanted = filename.lower()
+        try:
+            entries = sorted(directory.iterdir(), key=lambda p: p.name)
+        except OSError:
+            return None
+        for entry in entries:
+            if entry.name.lower() == wanted and entry.is_file() and not entry.is_symlink():
+                return entry
+        return None
+
+    def _ue5_owns_plugins_txt(self) -> bool:
+        """True if UE5Game.deploy already placed or backed up Data/Plugins.txt."""
+        rel_lower = _PLUGINS_TXT_GAME_REL.as_posix().lower()
+        manifest_path = self._ue5_deployed_manifest_path()
+        try:
+            if manifest_path.is_file():
+                for line in manifest_path.read_text(encoding="utf-8").splitlines():
+                    if line.strip().replace("\\", "/").lower() == rel_lower:
+                        return True
+        except OSError:
+            pass
+        game_path = self.get_game_path()
+        if game_path is not None:
+            vanilla_backup_dir = (self._game_path or game_path) / _VANILLA_BACKUP_DIR
+            if (vanilla_backup_dir / _PLUGINS_TXT_GAME_REL).is_file():
+                return True
+            from Utils.games.frameworks import resolve_file_ci
+            if resolve_file_ci(vanilla_backup_dir, _PLUGINS_TXT_GAME_REL) is not None:
+                return True
+        return False
+
+    @staticmethod
+    def _copy_file_atomic(src: Path, dest: Path) -> None:
+        """Copy *src* over *dest* via a same-directory temp file and os.replace."""
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(
+            prefix=f".{dest.name}.amethyst-",
+            dir=dest.parent,
+        )
+        os.close(fd)
+        temp_path = Path(temp_name)
+        try:
+            shutil.copy2(src, temp_path)
+            os.replace(temp_path, dest)
+        finally:
+            temp_path.unlink(missing_ok=True)
+
+    def _backup_plugins_txt_if_needed(self, target: Path, log_fn) -> None:
+        """Back up any pre-existing non-managed Data/Plugins.txt before overwriting."""
+        state = self._read_plugins_txt_state()
+        if state is not None and state.get("managed"):
+            return
+        if self._ue5_owns_plugins_txt():
+            return
+
+        backup_dir = self._plugins_txt_backup_dir()
+        backup_file = backup_dir / self._PLUGINS_TXT_ORIGINAL_NAME
+        existing = self._find_existing_plugins_txt(target.parent, target.name)
+        if existing is not None:
+            self._copy_file_atomic(existing, backup_file)
+            self._write_plugins_txt_state(
+                had_original=True, original_name=existing.name,
+            )
+            log_fn(f"  Backed up existing {existing.name} → {backup_file}")
+        else:
+            backup_file.unlink(missing_ok=True)
+            self._write_plugins_txt_state(
+                had_original=False, original_name=None,
+            )
+
+    def _remove_legacy_plugins_txt_symlinks(
+        self, directory: Path, filename: str, log_fn,
+    ) -> None:
+        wanted = filename.lower()
+        try:
+            profile_root = self.get_profile_root().resolve()
+        except OSError:
+            profile_root = self.get_profile_root()
+        try:
+            entries = list(directory.iterdir())
+        except OSError:
+            return
+        for entry in entries:
+            if entry.name.lower() != wanted or not entry.is_symlink():
+                continue
+            try:
+                resolved = Path(os.path.realpath(entry))
+                in_profile = (
+                    resolved == profile_root
+                    or profile_root in resolved.parents
+                )
+            except OSError:
+                in_profile = False
+            if not in_profile:
+                continue
+            try:
+                entry.unlink()
+                log_fn(f"  Removed legacy {entry.name} symlink: {entry}")
+            except OSError as exc:
+                log_fn(f"  WARN: could not remove {entry}: {exc}")
 
     def _symlink_plugins_txt(self, profile: str, log_fn) -> None:
         _log = log_fn
@@ -442,15 +591,54 @@ class OblivionRemastered(UE5Game):
         if not source.is_file():
             _log(f"  WARN: plugins.txt not found at {source} - skipping deploy.")
             return
+        self._backup_plugins_txt_if_needed(target, _log)
         from Utils.plugins import deploy_plugins_copy
         content = source.read_text(encoding="utf-8")
         deploy_plugins_copy(target.parent, target.name, content, _log)
 
     def _remove_plugins_txt_symlink(self, log_fn) -> None:
-        from Utils.plugins import remove_plugins_copy
+        from Utils.deployment.missing_installation import archive_if_missing
+        from Utils.plugins import remove_plugins_copy, sweep_plugins_variants
+
+        _log = log_fn
         target = self._plugins_txt_target()
-        if target is not None:
-            remove_plugins_copy(target.parent, target.name, log_fn)
+        if target is None:
+            return
+        backup_dir = self._plugins_txt_backup_dir()
+        backup_file = backup_dir / self._PLUGINS_TXT_ORIGINAL_NAME
+        state_path = backup_dir / self._PLUGINS_TXT_STATE_NAME
+        if archive_if_missing(target, backup_file, state_path):
+            return
+
+        state = self._read_plugins_txt_state()
+        if backup_file.is_file():
+            original_name = (
+                state.get("original_name")
+                if isinstance(state, dict) and state.get("original_name")
+                else target.name
+            )
+            restore_target = target.parent / str(original_name)
+            self._copy_file_atomic(backup_file, restore_target)
+            sweep_plugins_variants(
+                restore_target.parent, restore_target.name, _log, keep=restore_target,
+            )
+            self._clear_plugins_txt_backup_state()
+            _log(f"  Restored original {restore_target.name}: {restore_target}")
+            return
+
+        if state is not None and state.get("managed"):
+            if state.get("had_original"):
+                _log(
+                    "  WARN: original Plugins.txt backup is missing; "
+                    f"leaving {target} untouched to avoid data loss."
+                )
+                self._clear_plugins_txt_backup_state()
+                return
+            remove_plugins_copy(target.parent, target.name, _log)
+            self._clear_plugins_txt_backup_state()
+            return
+
+        self._remove_legacy_plugins_txt_symlinks(target.parent, target.name, _log)
 
     def _vfs_populate_ue5_layer_files(
         self, destination: Path, profile: str, log_fn,
@@ -473,6 +661,13 @@ class OblivionRemastered(UE5Game):
         _log = log_fn or (lambda _: None)
         _log("Symlinking Plugins.txt ...")
         self._symlink_plugins_txt(profile, _log)
+        if not getattr(self, "_defer_runtime_snapshot", False):
+            game_path = self.get_game_path()
+            if game_path is not None:
+                from Utils.deployment import _write_deploy_snapshot
+                _write_deploy_snapshot(
+                    game_path, self._ue5_runtime_snapshot_path(), log_fn=_log,
+                )
 
     def restore(self, log_fn=None, progress_fn=None) -> None:
         from Utils.vfs import has_deployment_state

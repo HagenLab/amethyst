@@ -665,6 +665,7 @@ def run_appimage_e2e(appimage: Path) -> None:
 
             client.run_job("restore.start", {"game": "oblivion_remastered", "profile": "default"})
             assert not (ob_data / "ModA.esp").exists() and not (ob_data / "ModB.esp").exists()
+            assert (ob_data / "Plugins.txt").read_text(encoding="utf-8") == "Oblivion.esm\n"
             print("[ok] 3. Oblivion Remastered (prefix_path, FOMOD/ESP, deploy/restore, LOOT plugins.sort.start)")
 
             # 4. Deus Ex (deusex, Steam 6910)
