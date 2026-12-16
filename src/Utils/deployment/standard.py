@@ -2061,11 +2061,139 @@ def _merge_restore_core(core_dir: Path, deploy_dir: Path, _log) -> None:
 # ---------------------------------------------------------------------------
 
 
+def deploy_managed_data_dir(
+    game,
+    data_dir: Path,
+    *,
+    log_fn=None,
+    mode: LinkMode = LinkMode.HARDLINK,
+    profile: str = "default",
+    progress_fn=None,
+    prefix_root: Path | None = None,
+) -> tuple[int, int]:
+    """Deploy custom-routed files (if any) and a Core-backed mod data directory."""
+    from Utils.deployment.shared import (
+        expand_separator_deploy_paths,
+        expand_separator_link_modes,
+        expand_separator_raw_deploy,
+        load_per_mod_strip_prefixes,
+        load_separator_deploy_paths,
+    )
+    from Utils.filegraph.deploy import require_active
+    from Utils.mods.modlist import read_modlist
+
+    _log = _safe_log(log_fn)
+    filemap = game.get_effective_filemap_path()
+    staging = game.get_effective_mod_staging_path()
+
+    require_active()
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    profile_dir = game.get_profile_root() / "profiles" / profile
+    per_mod_strip = load_per_mod_strip_prefixes(profile_dir)
+    sep_deploy = load_separator_deploy_paths(profile_dir)
+    sep_entries = read_modlist(profile_dir / "modlist.txt") if sep_deploy else []
+    per_mod_deploy = expand_separator_deploy_paths(sep_deploy, sep_entries) or None
+    per_mod_modes = expand_separator_link_modes(sep_deploy, sep_entries) or None
+    per_mod_raw = expand_separator_raw_deploy(sep_deploy, sep_entries) or None
+
+    custom_rules = game.effective_custom_routing_rules
+    custom_exclude: set[str] = set()
+    if custom_rules:
+        from Utils.deployment.custom_rules import deploy_custom_rules
+
+        rule_root = game.get_game_path() or prefix_root or data_dir
+        _log("Step 0: Routing files to their custom destinations ...")
+        custom_exclude = deploy_custom_rules(
+            filemap,
+            rule_root,
+            staging,
+            rules=custom_rules,
+            mode=mode,
+            strip_prefixes=game.mod_folder_strip_prefixes,
+            per_mod_strip_prefixes=per_mod_strip,
+            per_mod_link_modes=per_mod_modes,
+            raw_mods=per_mod_raw,
+            log_fn=_log,
+            progress_fn=progress_fn,
+            prefix_root=prefix_root,
+        )
+
+    core_name = data_dir.name + "_Core"
+    _log(f"Step 1: Moving {data_dir.name}/ → {core_name}/ ...")
+    move_to_core(data_dir, log_fn=_log)
+
+    _log(f"Step 2: Transferring mod files into {data_dir.name}/ ({mode.name}) ...")
+    linked_mod, placed = deploy_filemap(
+        filemap,
+        data_dir,
+        staging,
+        mode=mode,
+        strip_prefixes=game.mod_folder_strip_prefixes,
+        per_mod_strip_prefixes=per_mod_strip,
+        per_mod_deploy_dirs=per_mod_deploy,
+        per_mod_link_modes=per_mod_modes,
+        log_fn=_log,
+        progress_fn=progress_fn,
+        exclude=custom_exclude or None,
+        core_dir=data_dir.parent / core_name,
+    )
+
+    _log(f"Step 3: Filling gaps with existing files from {core_name}/ ...")
+    linked_core = deploy_core(data_dir, placed, mode=mode, log_fn=_log)
+    _log(
+        f"Deploy complete. {linked_mod} mod + {linked_core} existing "
+        f"= {linked_mod + linked_core} total file(s) in {data_dir.name}/."
+    )
+    return linked_mod, linked_core
+
+
+def restore_managed_data_dir(
+    game,
+    data_dir: Path,
+    *,
+    log_fn=None,
+    prefix_root: Path | None = None,
+) -> int:
+    """Restore custom-routed files (if any) and a Core-backed mod data directory."""
+    from Utils.deployment.custom_rules import restore_custom_rules
+    from Utils.deployment.shared import cleanup_custom_deploy_dirs
+    from Utils.mods.modlist import read_modlist
+
+    _log = _safe_log(log_fn)
+    profile_dir = getattr(game, "_active_profile_dir", None)
+    entries = read_modlist(profile_dir / "modlist.txt") if profile_dir else []
+    cleanup_custom_deploy_dirs(profile_dir, entries, log_fn=_log, game=game)
+
+    rule_root = game.get_game_path() or prefix_root or data_dir
+    _log("Restore: removing custom-routed files ...")
+    restore_custom_rules(
+        game.get_effective_filemap_path(),
+        rule_root,
+        rules=[],
+        log_fn=_log,
+        prefix_root=prefix_root,
+    )
+
+    _log(f"Restore: clearing {data_dir.name}/ and restoring existing files ...")
+    restored = restore_data_core(
+        data_dir,
+        overwrite_dir=game.get_effective_overwrite_path(),
+        log_fn=_log,
+        game=game,
+        profile_dir=profile_dir,
+    )
+    _log(f"Restore complete. Restored {restored} file(s).")
+    return restored
+
+
 __all__ = [
     "move_to_core",
     "deploy_filemap",
     "deploy_core",
     "restore_data_core",
+    "deploy_managed_data_dir",
+    "restore_managed_data_dir",
     "sweep_deploy_trash",
     "_DEPLOY_MARKER_NAME",
 ]

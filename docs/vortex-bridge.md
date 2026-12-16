@@ -33,6 +33,7 @@ opaque is recorded in the manifest's `bespoke` list, never translated.
 
 ## Coverage at the pinned upstream commit
 
+<<<<<<< HEAD
 `vortex-games.pin.json` pins `18bbee9b…` (2026-01-21): **85** `game-*`
 extensions. `community-extensions.pin.json` adds the Nexus community
 extensions Vortex supports outside that (now archived) repo, all GPL-3 and
@@ -61,9 +62,10 @@ generator; the pin's `skipped` map (dir → reason) is where such a conflict
 would be resolved. That is **390** manifests, none `failed`. The adapter
 produces a validated generic custom definition for **380** of them
 (Factorio via its Windows build, see
-[Platform-keyed mod folders](#platform-keyed-mod-folders-factorio)). The
-other 10 are flagged, not guessed (reasons per game in
-[Games that stay bespoke](#games-that-stay-bespoke-and-why)):
+[Platform-keyed mod folders](#platform-keyed-mod-folders-factorio)). Of the
+other 10, 8 are `covered-by-native-handler` (**388/390** covered; reasons
+per game in [Games that stay bespoke](#games-that-stay-bespoke-and-why))
+and only the 2 `executable_placeholder` extensions remain uncovered:
 
 - **2 games — `executable_placeholder`**: ChemBoy1's Armored Core VI and
   XCOM extensions were published with the template's `XXX` placeholders
@@ -73,10 +75,13 @@ other 10 are flagged, not guessed (reasons per game in
   game dir and not one known folder: Galactic Civilizations III
   (`My Games/GC3Crusade` or `My Games/GalCiv3`, picked by `statSync`),
   Microsoft Flight Simulator (reads `process.env.LOCALAPPDATA` and parses
-  `UserCfg.opt` at runtime; the probe fails under the shim).
+  `UserCfg.opt` at runtime; the probe fails under the shim). Both are
+  covered by native handlers (`galactic_civilizations_3`,
+  `microsoft_flight_simulator`).
 - **1 game — `query_mod_path_whole_user_folder`**: Neverwinter Nights 2's
   `queryModPath()` is `Documents/Neverwinter Nights 2`, its whole user-data
-  folder (saves, settings), so the adapter refuses it (see below).
+  folder (saves, settings), so the adapter refuses it (see below). Covered
+  by the native `neverwinter_nights_2` handler.
 - **5 games — `stub_only_no_executable`**: upstream ships only a
   `registerGameStub` placeholder and no pinned community extension replaces
   it (Cyberpunk 2077, Starfield, Mount & Blade II, Subnautica ×2); all five
@@ -199,13 +204,20 @@ native handler in disguise. Because the native exe is not matched, Steam's
 default native Factorio install is not auto-detected as this game (Steam
 discovery checks the exe exists) rather than deployed into a prefix it never
 reads; force Proton in Steam
-(Properties → Compatibility) to use the definition. Native Linux Factorio
-needs a native Amethyst handler (follow-up, outside the custom-definition
-path).
+(Properties → Compatibility) to use the custom definition. Native Linux
+Factorio is handled by the native `factorio_native` handler (`Factorio (Native Linux)`,
+`src/Games/Factorio/factorio.py`), which deploys to the host's
+`~/.factorio/mods` for native Linux (`bin/x64/factorio`) while keeping the
+#21 `factorio` custom definition (`appdata:Factorio/mods`, `bin/x64/Factorio.exe`)
+conflict-free for Proton installs.
 
 ### Games that stay bespoke, and why
 
-- **Microsoft Flight Simulator** (Steam 1250410, `query_mod_path_bespoke`).
+The adapter keeps these games out of shareable custom definitions; each is now
+covered by its own native handler under `src/Games/`:
+
+- **Microsoft Flight Simulator** (Steam 1250410, `query_mod_path_bespoke`,
+  native handler `src/Games/Microsoft Flight Simulator/microsoft_flight_simulator.py`).
   `findModPath()` is `<InstalledPackagesPath>/Community`. It locates
   `LocalCache` from `process.env.LOCALAPPDATA` (MS Store package folders) or
   `%APPDATA%/Microsoft Flight Simulator` (Steam), statSync-probing each, then
@@ -217,12 +229,15 @@ path).
   `D:\MSFS` is not expressible relative to a prefix user folder. Its
   load-order-prefixed deployed names (`mergeMods` is a function), the
   `layout.json` merge of `msfs-replacer`, and `registerGame` being gated on
-  win32 are also bespoke. Supporting it needs a native handler that reads
-  `UserCfg.opt` inside the prefix at deploy time. The shim never fakes env
-  vars (that would also change Code Vein, Blade & Sorcery and Stardew Valley
-  recordings, and its stubbed `readFileSync` returns `''`, which would make
-  the config-dependent path look static).
-- **Galactic Civilizations III** (Steam 976210, `query_mod_path_bespoke`).
+  win32 are also bespoke. The native handler reads `UserCfg.opt` inside the
+  prefix at deploy/restore time, translates `InstalledPackagesPath` via the
+  prefix's `dosdevices/` mapping, deploys to `<that>/Community`, and fails
+  clearly when `UserCfg.opt` or `InstalledPackagesPath` is missing or
+  unreadable. The shim never fakes env vars (that would also change Code Vein,
+  Blade & Sorcery and Stardew Valley recordings, and its stubbed `readFileSync`
+  returns `''`, which would make the config-dependent path look static).
+- **Galactic Civilizations III** (Steam 976210, `query_mod_path_bespoke`,
+  native handler `src/Games/Galactic Civilizations III/galactic_civilizations_3.py`).
   `queryModPath()` is `Documents/My Games/GC3Crusade` if it exists, else
   `Documents/My Games/GalCiv3`: decided by the filesystem, so not
   declarative. Both candidates are the game's whole user-data folder (saves,
@@ -233,9 +248,11 @@ path).
   files, which go to the sibling `Factions/`, and a custom definition has
   one `mod_data_path` with no `..` routing out of it. Which of the two
   folders the current Steam build uses also cannot be proven from the
-  extension. Needs a native handler that deploys `Mods/` and `Factions/`
-  separately.
-- **Neverwinter Nights 2** (`query_mod_path_whole_user_folder`). Refusing is
+  extension. The native handler picks `My Games/GC3Crusade` or `My Games/GalCiv3`
+  and deploys `Mods/` and `Factions/` (`.faction` files) separately, leaving
+  the user-data root (`Save/`, `Prefs.ini`) untouched.
+- **Neverwinter Nights 2** (`query_mod_path_whole_user_folder`,
+  native handler `src/Games/Neverwinter Nights 2/neverwinter_nights_2.py`). Refusing is
   right: mods for NWN2 ship `override/`, `hak/` and `modules/` (the
   extension's `moduleinstaller` routes `.mod` files to `modules/`, its
   `nwn2-override-mod` type targets `override/`, and its `setup` creates both)
@@ -244,6 +261,7 @@ path).
   subfolder: `override/` alone would break `hak/`/`modules/` content.
   Deploying over the whole folder would move saves to `_Core`. The extension
   also records no Steam app id and discovers the game only via a Windows
+<<<<<<< HEAD
   registry key. Needs a native handler that deploys `override/`, `hak/` and
   `modules/` individually.
 - **Armored Core VI** and **XCOM: Enemy Unknown** (ChemBoy1,
@@ -257,6 +275,10 @@ path).
   634, 875, 202, 203). Those extensions are not pinned here yet (large
   TypeScript/webpack projects with many bundled dependencies); all five
   have native Amethyst handlers.
+=======
+  registry key. The native handler deploys `override/`, `hak/` and
+  `modules/` individually and excludes/never touches `saves/` or `localvault/`.
+>>>>>>> 69100de9 (Games: add native handlers for Factorio, MSFS, GalCiv3, and NWN2 (#22))
 
 ## Bloodlines worked example (proven by the selftest)
 
