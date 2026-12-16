@@ -21,6 +21,8 @@ JSON format (~/.config/AmethystModManager/custom_games/<game_id>.json):
   "hexium_community": "",           // optional Hexium community slug
   "image_url":         "",           // optional banner image URL
   "auto_install_deps": ["vcredist", "dotnet6"], // optional prefix dependencies
+  "mod_folder_per_mod": false,      // optional: deploy each ordinary enabled mod
+                                     // under its own folder (Vortex merge_mods=false)
   "vortex_mod_types": {"mygame-loader": {"dest": "bin/plugins"}},
   "editable":          true          // false = skip definition editor on reconfigure (for repo handlers);
                                      // dev mode ignores this so repo handlers stay editable
@@ -597,6 +599,10 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         return bool(self._defn.get("restore_before_deploy", True))
 
     @property
+    def mod_folder_per_mod(self) -> bool:
+        return bool(self._defn.get("mod_folder_per_mod", False))
+
+    @property
     def vortex_mod_types(self) -> dict:
         return self._defn.get("vortex_mod_types", {})
 
@@ -625,6 +631,19 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         if isinstance(raw, dict):
             return {k: v for k, v in raw.items() if k and v}
         return {}
+
+    def _mod_folder_subdirs(self, profile_dir: Path, entries=None,
+                            log_fn=None) -> dict[str, str]:
+        if not self.mod_folder_per_mod:
+            return {}
+        if entries is None:
+            entries = read_modlist(profile_dir / "modlist.txt")
+        from Utils.games.custom_definitions import per_mod_folder_subdirs
+        return per_mod_folder_subdirs(entries, log_fn=log_fn)
+
+    def _vfs_per_mod_subdirs(self, profile_dir: Path, staging: Path,
+                             log_fn=None) -> dict[str, str]:
+        return self._mod_folder_subdirs(profile_dir, log_fn=log_fn)
 
     # ------------------------------------------------------------------
     # Paths
@@ -798,10 +817,13 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         # Separator overrides - loaded from the real profile_dir and passed
         # explicitly so shared-staging layouts get the right link modes.
         _sep_deploy = load_separator_deploy_paths(profile_dir)
-        _sep_entries = read_modlist(profile_dir / "modlist.txt") if _sep_deploy else []
+        entries = read_modlist(profile_dir / "modlist.txt")
+        _sep_entries = entries if _sep_deploy else []
         per_mod_deploy = expand_separator_deploy_paths(_sep_deploy, _sep_entries) or None
         per_mod_modes = expand_separator_link_modes(_sep_deploy, _sep_entries) or None
         per_mod_raw = expand_separator_raw_deploy(_sep_deploy, _sep_entries) or None
+        per_mod_subdirs = self._mod_folder_subdirs(
+            profile_dir, entries, log_fn=_log) or None
 
         custom_rules = self.effective_custom_routing_rules
         custom_exclude: set[str] = set()
@@ -833,6 +855,7 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
             per_mod_strip_prefixes=per_mod_strip,
             per_mod_deploy_dirs=per_mod_deploy,
             per_mod_link_modes=per_mod_modes,
+            per_mod_subdirs=per_mod_subdirs,
             log_fn=_log,
             progress_fn=progress_fn,
             exclude=custom_exclude or None,
@@ -948,9 +971,12 @@ class RootCustomGame(StandardCustomGame):
         # Separator overrides - loaded from the real profile_dir so custom-routed
         # files honour a separator's File Transfer Method (shared-staging safe).
         _sep_deploy = load_separator_deploy_paths(profile_dir)
-        _sep_entries = read_modlist(profile_dir / "modlist.txt") if _sep_deploy else []
+        entries = read_modlist(profile_dir / "modlist.txt")
+        _sep_entries = entries if _sep_deploy else []
         per_mod_modes = expand_separator_link_modes(_sep_deploy, _sep_entries) or None
         per_mod_raw = expand_separator_raw_deploy(_sep_deploy, _sep_entries) or None
+        per_mod_subdirs = self._mod_folder_subdirs(
+            profile_dir, entries, log_fn=_log) or None
 
         projected = bool(getattr(
             self, "root_deploy_uses_filegraph_destinations", False))
@@ -976,6 +1002,7 @@ class RootCustomGame(StandardCustomGame):
             mode=mode,
             strip_prefixes=self.mod_folder_strip_prefixes,
             per_mod_strip_prefixes=per_mod_strip,
+            per_mod_subdirs=per_mod_subdirs,
             log_fn=_log,
             progress_fn=progress_fn,
             exclude=custom_exclude or None,
@@ -1214,6 +1241,10 @@ class Ue5CustomGame(UE5Game):
     @property
     def restore_before_deploy(self) -> bool:
         return bool(self._defn.get("restore_before_deploy", True))
+
+    @property
+    def mod_folder_per_mod(self) -> bool:
+        return bool(self._defn.get("mod_folder_per_mod", False))
 
     @property
     def vortex_mod_types(self) -> dict:

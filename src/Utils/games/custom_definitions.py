@@ -26,8 +26,46 @@ LIST_FIELDS = (
 BOOL_FIELDS = (
     "mod_auto_strip_until_required", "mod_install_as_is_if_no_match",
     "restore_before_deploy", "normalize_folder_case", "editable",
+    "mod_folder_per_mod",
 )
 MAP_FIELDS = ("wine_dll_overrides", "custom_frameworks", "filemap_casing_pins")
+
+_SPECIAL_MOD_NAMES = frozenset({"[overwrite]", "[root_folder]"})
+
+
+def safe_mod_folder_name(value) -> str:
+    """Return *value* when it is one safe folder component, else ``""``.
+
+    Per-mod deployment folders come from mod names, so reject empty names,
+    dot components, path separators and NUL/control characters instead of
+    letting a staged name escape its destination or nest paths.
+    """
+    if not isinstance(value, str):
+        return ""
+    if not value.strip() or value in (".", ".."):
+        return ""
+    if any(ch in value for ch in "/\\") or any(
+            ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return ""
+    return value
+
+
+def per_mod_folder_subdirs(entries, log_fn=None) -> dict[str, str]:
+    """Map enabled ordinary modlist entries to their own folder name."""
+    _log = log_fn or (lambda _message: None)
+    subdirs: dict[str, str] = {}
+    for entry in entries or ():
+        if getattr(entry, "is_separator", False) or not getattr(entry, "enabled", False):
+            continue
+        name = str(getattr(entry, "name", "") or "")
+        if name.casefold() in _SPECIAL_MOD_NAMES:
+            continue
+        folder = safe_mod_folder_name(name.strip())
+        if not folder:
+            _log(f"  WARN: ignoring unsafe per-mod folder name {name!r}")
+            continue
+        subdirs[name] = folder
+    return subdirs
 
 
 def definition_schema():

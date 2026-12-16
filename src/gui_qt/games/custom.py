@@ -696,6 +696,11 @@ class CustomGameView(QWidget):
                "across mods are unified to a single casing. Disable for "
                "Linux-native games where folder casing is significant."),
             default=True)
+        _render_toggle(
+            g, "mod_folder_per_mod", _T("Folder Per Mod"),
+            _T("Deploy each ordinary enabled mod under its own folder named "
+               "after the mod, matching Vortex games with merge_mods disabled. "
+               "Leave off to merge all mods into the shared deploy folder."))
 
         # Filemap casing strategy.
         self._casing_combo = QComboBox()
@@ -1122,6 +1127,8 @@ class CustomGameView(QWidget):
             bool(e.get("restore_before_deploy", True)))
         self._adv_toggles["normalize_folder_case"].setChecked(
             bool(e.get("normalize_folder_case", True)))
+        self._adv_toggles["mod_folder_per_mod"].setChecked(
+            bool(e.get("mod_folder_per_mod", False)))
 
         casing_idx = self._casing_combo.findData(
             e.get("filemap_casing", "upper"))
@@ -1182,6 +1189,7 @@ class CustomGameView(QWidget):
                 or edits["conflict_ignore_foldernames"].text().strip()
                 or not toggles["restore_before_deploy"].isChecked()
                 or not toggles["normalize_folder_case"].isChecked()
+                or toggles["mod_folder_per_mod"].isChecked()
                 or (self._casing_combo.currentData() or "upper") != "upper"
                 or self._dll_edit.toPlainText().strip()):
             self._sec_conflicts.expand()
@@ -1297,6 +1305,8 @@ class CustomGameView(QWidget):
                 self._adv_toggles["restore_before_deploy"].isChecked(),
             "normalize_folder_case":
                 self._adv_toggles["normalize_folder_case"].isChecked(),
+            "mod_folder_per_mod":
+                self._adv_toggles["mod_folder_per_mod"].isChecked(),
             "filemap_casing":
                 self._casing_combo.currentData() or "upper",
             "wine_dll_overrides": _parse_dll_text(self._dll_edit.toPlainText()),

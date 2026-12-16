@@ -1391,6 +1391,357 @@ class VortexAdapterSelfTest(unittest.TestCase):
                     else:
                         os.environ[k] = v
 
+    def _merge_mods_manifest(self, *, merge_mods=True, omit_merge_mods=False,
+                             mod_path="Mods", game_id="merge_test"):
+        game = {
+            "id": game_id,
+            "name": f"Test {game_id}",
+            "stub_only": False,
+            "executable": {"value": "Game.exe", "status": "recorded", "alternates": []},
+            "required_files": ["Game.exe"],
+            "query_mod_path": {"value": mod_path, "status": "recorded"},
+            "steam_app_ids": ["123456"],
+        }
+        if not omit_merge_mods:
+            game["merge_mods"] = merge_mods
+        return {
+            "schema_version": 1,
+            "status": "ok",
+            "game": game,
+            "mod_types": [],
+            "bespoke": [],
+        }
+
+    def test_merge_mods_false_sets_mod_folder_per_mod(self):
+        sr = definition_for_game("shadowrunreturns")["definition"]
+        self.assertTrue(sr["mod_folder_per_mod"])
+        self.assertEqual(sr["deploy_type"], "standard")
+        self.assertEqual(sr["mod_data_path"], "Shadowrun_Data/StreamingAssets/ContentPacks")
+
+        std_false = manifest_to_definition(
+            self._merge_mods_manifest(merge_mods=False, mod_path="Mods", game_id="std_false")
+        )["definition"]
+        self.assertTrue(std_false["mod_folder_per_mod"])
+
+        root_false = manifest_to_definition(
+            self._merge_mods_manifest(merge_mods=False, mod_path=".", game_id="root_false")
+        )["definition"]
+        self.assertEqual(root_false["deploy_type"], "root")
+        self.assertTrue(root_false["mod_folder_per_mod"])
+
+        oblivion = definition_for_game("oblivion")["definition"]
+        self.assertFalse(oblivion.get("mod_folder_per_mod", False))
+        explicit_true = manifest_to_definition(
+            self._merge_mods_manifest(merge_mods=True, game_id="std_true")
+        )["definition"]
+        self.assertFalse(explicit_true.get("mod_folder_per_mod", False))
+        omitted = manifest_to_definition(
+            self._merge_mods_manifest(omit_merge_mods=True, game_id="std_default")
+        )["definition"]
+        self.assertFalse(omitted.get("mod_folder_per_mod", False))
+
+    def test_custom_definition_mod_folder_per_mod_validation(self):
+        from Utils.games.custom_definitions import validate_definition
+
+        base = {"name": "Per Mod Game", "exe_name": "Game.exe", "mod_data_path": "Mods"}
+        self.assertTrue(validate_definition({**base, "mod_folder_per_mod": True})["mod_folder_per_mod"])
+        self.assertFalse(validate_definition({**base, "mod_folder_per_mod": False})["mod_folder_per_mod"])
+        with self.assertRaises(ValueError):
+            validate_definition({**base, "mod_folder_per_mod": "yes"})
+
+    def _adapter_routes_for_mods(self, defn, mod_files, modlist_text, custom_deploy=None):
+        from Games.Custom.custom_game import make_custom_game
+        from Utils.filegraph.adapter import GameCandidateAdapter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game_dir = root / "game"
+            profile_dir = root / "profiles" / "profiles" / "default"
+            staging = root / "profiles" / "mods"
+            game_dir.mkdir(parents=True)
+            profile_dir.mkdir(parents=True)
+            staging.mkdir(parents=True)
+            (game_dir / defn["exe_name"]).write_text("exe", encoding="utf-8")
+            (profile_dir / "modlist.txt").write_text(modlist_text, encoding="utf-8")
+            if custom_deploy:
+                from Utils.profiles.state import write_separator_deploy_paths
+                resolved_custom = {
+                    sep: {**spec, "path": str(root / spec["path"])}
+                    for sep, spec in custom_deploy.items()
+                }
+                write_separator_deploy_paths(profile_dir, resolved_custom)
+            for mod_name, files in mod_files.items():
+                mod_root = staging / mod_name
+                for rel in files:
+                    p = mod_root / rel
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text(f"{mod_name}:{rel}", encoding="utf-8")
+
+            game = make_custom_game(defn)
+            game._game_path = game_dir
+            adapter = GameCandidateAdapter(game, profile_dir, staging_dir=staging)
+            routes = {}
+            for mod_name, files in mod_files.items():
+                built = adapter._routes_for_manifest(mod_name, files, set())
+                routes[mod_name] = {
+                    k: [r.destination_display for r in v]
+                    for k, v in built.items()
+                }
+            return adapter, routes
+
+    def test_merge_mods_false_adapter_routes_and_skips_unsafe_or_explicit(self):
+        sr_defn = definition_for_game("shadowrunreturns")["definition"]
+        mod_files = {
+            "PackA": ["project.cpack.bytes", "art/portrait.png"],
+            "PackB": ["PackB/project.cpack.bytes"],
+            "PackDisabled": ["project.cpack.bytes"],
+            "CustomMod": ["override.bytes"],
+            "../escape": ["bad.bytes"],
+        }
+        modlist = (
+            "+PackA\n"
+            "+PackB\n"
+            "-PackDisabled\n"
+            "-CustomSep_separator\n"
+            "+CustomMod\n"
+            "+[Overwrite]\n"
+            "+../escape\n"
+        )
+        adapter, routes = self._adapter_routes_for_mods(
+            sr_defn, mod_files, modlist,
+            custom_deploy={"CustomSep_separator": {"path": "CustomDest"}},
+        )
+        self.assertEqual(
+            routes["PackA"]["project.cpack.bytes"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/PackA/project.cpack.bytes"],
+        )
+        self.assertEqual(
+            routes["PackA"]["art/portrait.png"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/PackA/art/portrait.png"],
+        )
+        self.assertEqual(
+            routes["PackB"]["packb/project.cpack.bytes"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/PackB/project.cpack.bytes"],
+        )
+        # Disabled, explicit separator destination, special and unsafe names stay un-namespaced.
+        self.assertEqual(
+            routes["PackDisabled"]["project.cpack.bytes"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/project.cpack.bytes"],
+        )
+        self.assertNotIn("PackDisabled", adapter._per_mod_subdirs)
+        self.assertNotIn("[Overwrite]", adapter._per_mod_subdirs)
+        self.assertNotIn("../escape", adapter._per_mod_subdirs)
+        self.assertEqual(
+            routes["CustomMod"]["override.bytes"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/override.bytes"],
+        )
+
+        # Default (merge_mods: true) keeps flat mod_data_path deployment.
+        flat_defn = manifest_to_definition(
+            self._merge_mods_manifest(
+                merge_mods=True,
+                mod_path="Shadowrun_Data/StreamingAssets/ContentPacks",
+                game_id="sr_flat",
+            )
+        )["definition"]
+        _flat_adapter, flat_routes = self._adapter_routes_for_mods(
+            flat_defn,
+            {"PackA": ["project.cpack.bytes"]},
+            "+PackA\n",
+        )
+        self.assertEqual(
+            flat_routes["PackA"]["project.cpack.bytes"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/project.cpack.bytes"],
+        )
+
+    def _run_deploy_and_restore_cycle(self, defn, mod_files, modlist_text, vanilla_files):
+        import os
+        from types import SimpleNamespace
+        from unittest import mock
+        from Games.Custom.custom_game import make_custom_game
+        from Utils.deployment.shared import LinkMode
+        from Utils.filegraph.adapter import GameCandidateAdapter
+        from Utils.filegraph.deploy import begin, current, finish
+        from Utils.filegraph.models import DeployEntry, DeploymentPlan
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game_dir = root / "game"
+            profile_root = root / "profiles"
+            profile_dir = profile_root / "profiles" / "default"
+            staging = profile_root / "mods"
+            overwrite = profile_root / "overwrite"
+            for d in (game_dir, profile_dir, staging, overwrite):
+                d.mkdir(parents=True)
+            (game_dir / defn["exe_name"]).write_text("exe", encoding="utf-8")
+            (profile_root / "filemap.txt").write_text("", encoding="utf-8")
+            (profile_dir / "modlist.txt").write_text(modlist_text, encoding="utf-8")
+
+            for rel, content in vanilla_files.items():
+                vp = game_dir / rel
+                vp.parent.mkdir(parents=True, exist_ok=True)
+                vp.write_text(content, encoding="utf-8")
+
+            for mod_name, files in mod_files.items():
+                for rel, content in files.items():
+                    mp = staging / mod_name / rel
+                    mp.parent.mkdir(parents=True, exist_ok=True)
+                    mp.write_text(content, encoding="utf-8")
+
+            game = make_custom_game(defn)
+            game._game_path = game_dir
+            game._staging_path = profile_root
+            game._deploy_mode = LinkMode.COPY
+            game.set_active_profile_dir(profile_dir)
+
+            def make_plan():
+                adapter = GameCandidateAdapter(game, profile_dir, staging_dir=staging)
+                entries = []
+                cid = 0
+                for mod_name, files in mod_files.items():
+                    built = adapter._routes_for_manifest(mod_name, list(files), set())
+                    for _k, route_list in built.items():
+                        for route in route_list:
+                            cid += 1
+                            entries.append(DeployEntry(
+                                candidate_id=cid,
+                                mod_name=mod_name,
+                                mod_key=mod_name.lower(),
+                                provider_kind="mod",
+                                target=route.target,
+                                destination_key=route.destination_key,
+                                destination_display=route.destination_display,
+                                source_rel=os.fsencode(route.legacy_rel),
+                                source_display=route.legacy_rel,
+                                source_fingerprint=b"fp",
+                                legacy_root=False,
+                                legacy_rel=route.legacy_rel,
+                                source_root=staging / mod_name,
+                            ))
+                return DeploymentPlan(1, len(entries), tuple(entries))
+
+            class _Session:
+                def __init__(self, plan):
+                    self.plan = plan
+                def begin_deployment(self, _gen, _mode):
+                    return "tx", self.plan
+                def update_deployment_phase(self, _tx, _phase):
+                    pass
+                def commit_deployment(self, _tx):
+                    pass
+
+            def run_deploy():
+                plan = make_plan()
+                begin(_Session(plan), 1, "COPY")
+                try:
+                    with mock.patch.object(type(game), "get_profile_root", return_value=profile_root), \
+                            mock.patch.object(type(game), "get_effective_filemap_path", return_value=profile_root / "filemap.txt"), \
+                            mock.patch.object(type(game), "get_effective_mod_staging_path", return_value=staging), \
+                            mock.patch.object(type(game), "get_effective_overwrite_path", return_value=overwrite):
+                        game.deploy(mode=LinkMode.COPY, profile="default")
+                finally:
+                    if current() is not None:
+                        finish(success=True)
+
+            def run_restore():
+                with mock.patch.object(type(game), "get_profile_root", return_value=profile_root), \
+                        mock.patch.object(type(game), "get_effective_filemap_path", return_value=profile_root / "filemap.txt"), \
+                        mock.patch.object(type(game), "get_effective_mod_staging_path", return_value=staging), \
+                        mock.patch.object(type(game), "get_effective_overwrite_path", return_value=overwrite):
+                    game.restore()
+
+            def snapshot_tree(*, include_core: bool = True):
+                return {
+                    rel: p.read_text(encoding="utf-8")
+                    for p in sorted(game_dir.rglob("*"))
+                    if p.is_file()
+                    and (include_core or "_Core/" not in p.relative_to(game_dir).as_posix())
+                    and (rel := p.relative_to(game_dir).as_posix())
+                }
+
+            run_deploy()
+            after_deploy = snapshot_tree(include_core=False)
+            # Update a staged file and redeploy (restoring first for standard
+            # Core-backup games, or directly for root-deploy games) — neither
+            # path may nest <pack>/<pack>/.
+            if defn.get("deploy_type", "standard") == "standard":
+                run_restore()
+            first_mod = next(iter(mod_files))
+            first_rel = next(iter(mod_files[first_mod]))
+            (staging / first_mod / first_rel).write_text("updated", encoding="utf-8")
+            run_deploy()
+            after_redeploy = snapshot_tree(include_core=False)
+            run_restore()
+            after_restore = snapshot_tree(include_core=True)
+            return after_deploy, after_redeploy, after_restore
+
+    def test_merge_mods_false_standard_deploy_restore_redeploy_consistent(self):
+        sr_defn = definition_for_game("shadowrunreturns")["definition"]
+        prefix = "Shadowrun_Data/StreamingAssets/ContentPacks"
+        after_deploy, after_redeploy, after_restore = self._run_deploy_and_restore_cycle(
+            sr_defn,
+            mod_files={
+                "PackA": {
+                    "project.cpack.bytes": "packA-v1",
+                    "art/portrait.png": "pngA",
+                },
+                "PackB": {
+                    "PackB/project.cpack.bytes": "packB-v1",
+                },
+            },
+            modlist_text="+PackA\n+PackB\n",
+            vanilla_files={f"{prefix}/DeadMansSwitch/project.cpack.bytes": "vanilla"},
+        )
+        self.assertEqual(after_deploy, {
+            "Shadowrun.exe": "exe",
+            f"{prefix}/.mm_deployed": "",
+            f"{prefix}/DeadMansSwitch/project.cpack.bytes": "vanilla",
+            f"{prefix}/PackA/art/portrait.png": "pngA",
+            f"{prefix}/PackA/project.cpack.bytes": "packA-v1",
+            f"{prefix}/PackB/project.cpack.bytes": "packB-v1",
+        })
+        # Redeploy updated PackA without creating PackA/PackA or PackB/PackB.
+        self.assertEqual(after_redeploy, {
+            "Shadowrun.exe": "exe",
+            f"{prefix}/.mm_deployed": "",
+            f"{prefix}/DeadMansSwitch/project.cpack.bytes": "vanilla",
+            f"{prefix}/PackA/art/portrait.png": "pngA",
+            f"{prefix}/PackA/project.cpack.bytes": "updated",
+            f"{prefix}/PackB/project.cpack.bytes": "packB-v1",
+        })
+        # Restore removes exactly what was deployed and keeps vanilla intact.
+        self.assertEqual(after_restore, {
+            "Shadowrun.exe": "exe",
+            f"{prefix}/DeadMansSwitch/project.cpack.bytes": "vanilla",
+        })
+
+    def test_merge_mods_false_root_deploy_restore_redeploy_consistent(self):
+        root_defn = manifest_to_definition(
+            self._merge_mods_manifest(merge_mods=False, mod_path=".", game_id="root_false")
+        )["definition"]
+        after_deploy, after_redeploy, after_restore = self._run_deploy_and_restore_cycle(
+            root_defn,
+            mod_files={
+                "ModA": {"mod.txt": "modA-v1"},
+                "ModB": {"ModB/mod.txt": "modB-v1"},
+            },
+            modlist_text="+ModA\n+ModB\n",
+            vanilla_files={},
+        )
+        self.assertEqual(after_deploy, {
+            "Game.exe": "exe",
+            "ModA/mod.txt": "modA-v1",
+            "ModB/mod.txt": "modB-v1",
+        })
+        self.assertEqual(after_redeploy, {
+            "Game.exe": "exe",
+            "ModA/mod.txt": "updated",
+            "ModB/mod.txt": "modB-v1",
+        })
+        self.assertEqual(after_restore, {
+            "Game.exe": "exe",
+        })
+
 
 if __name__ == "__main__":
     unittest.main()

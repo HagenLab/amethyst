@@ -650,10 +650,10 @@ def deploy_filemap(
     _flatten_exts = {e.lower() for e in flatten_extensions} if flatten_extensions else None
     _per_deploy = per_mod_deploy_dirs or {}
     _per_subdir: dict[str, str] = {}
+    from Utils.games.custom_definitions import safe_mod_folder_name
     for _mod_name, _raw_subdir in (per_mod_subdirs or {}).items():
-        _subdir = str(_raw_subdir).strip()
-        if (not _subdir or _subdir in (".", "..") or "/" in _subdir
-                or "\\" in _subdir or "\x00" in _subdir):
+        _subdir = safe_mod_folder_name(str(_raw_subdir).strip())
+        if not _subdir:
             _log(f"  WARN: ignoring unsafe deployment subdirectory "
                  f"{_raw_subdir!r} for {_mod_name!r}")
             continue
