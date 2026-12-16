@@ -5531,6 +5531,27 @@ class AmethystService:
             runner=create_runner(game, profile, name, revision, position, **flags))
         return {"job": job}
 
+    def _start_refresh_mods(self, params):
+        self._require_idle_state()
+        required = {"game", "profile", "mods"}
+        self._check_params(params, required, required)
+        game = self._resolve_game(self._required_text(params, "game"))
+        self._require_no_managed_launch(game)
+        self._require_configured(game)
+        profile = self._resolve_profile(game, self._required_text(params, "profile"))
+        from .mod_refresh import MAX_MODS, refresh_runner
+        raw = params["mods"]
+        if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_MODS:
+            raise ServiceError(-32602, "invalid_params", f"'mods' must contain 1 to {MAX_MODS} mod names.",
+                               {"parameter": "mods"})
+        mods = [self._mod_name(item, "mods") for item in raw]
+        if len(set(mods)) != len(mods):
+            raise ServiceError(-32602, "invalid_params", "'mods' must be distinct.", {"parameter": "mods"})
+        job = self._jobs.submit(
+            "mods.refresh", game, self._canonical_game(game), profile.name, {"mods": mods},
+            runner=refresh_runner(game, profile, mods))
+        return {"job": job}
+
     def _get_mod_properties(self, params: dict[str, Any]) -> dict[str, Any]:
         self._require_idle_state()
         required = {"game", "profile", "mod"}

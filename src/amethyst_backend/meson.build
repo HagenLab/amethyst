@@ -43,6 +43,7 @@ py.install_sources(
   'mod_rollback.py',
   'mod_requirements.py',
   'mod_properties.py',
+  'mod_refresh.py',
   'mod_versions.py',
   'modio.py',
   'modio_versions.py',
