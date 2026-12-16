@@ -81,7 +81,6 @@
         "load_order",
         "mod_type_path",
         "mod_type_test",
-        "query_mod_path",
         "query_path",
         "setup",
         "supported_tools"
@@ -105,7 +104,6 @@
       ],
       "bespoke_kinds": [
         "get_game_version",
-        "query_mod_path",
         "query_path",
         "setup"
       ],
@@ -357,7 +355,6 @@
       ],
       "bespoke_kinds": [
         "get_game_version",
-        "query_mod_path",
         "query_path",
         "setup"
       ],
@@ -374,7 +371,6 @@
         "17450"
       ],
       "bespoke_kinds": [
-        "query_mod_path",
         "query_path",
         "required_extensions",
         "requires_launcher",
@@ -391,7 +387,6 @@
       "name": "Dragon Age 2",
       "steam_app_ids": [],
       "bespoke_kinds": [
-        "query_mod_path",
         "query_path",
         "required_extensions",
         "setup"
@@ -620,7 +615,6 @@
         "207170"
       ],
       "bespoke_kinds": [
-        "query_mod_path",
         "query_path",
         "setup"
       ],
@@ -845,7 +839,6 @@
         "installer",
         "mod_type_path",
         "mod_type_test",
-        "query_mod_path",
         "query_path",
         "setup"
       ],
@@ -1000,7 +993,6 @@
       ],
       "bespoke_kinds": [
         "get_game_version",
-        "query_mod_path",
         "query_path",
         "setup"
       ],
@@ -1260,7 +1252,6 @@
       ],
       "bespoke_kinds": [
         "installer",
-        "query_mod_path",
         "query_path",
         "setup"
       ],
@@ -1295,7 +1286,6 @@
         "306130"
       ],
       "bespoke_kinds": [
-        "query_mod_path",
         "query_path"
       ],
       "mod_types": [],
@@ -1312,7 +1302,6 @@
       ],
       "bespoke_kinds": [
         "get_game_version",
-        "query_mod_path",
         "query_path",
         "setup"
       ],
@@ -1330,7 +1319,6 @@
         "installer",
         "mod_type_path",
         "mod_type_test",
-        "query_mod_path",
         "query_path",
         "setup",
         "supported_tools"
@@ -1351,7 +1339,6 @@
       ],
       "bespoke_kinds": [
         "installer",
-        "query_mod_path",
         "query_path",
         "requires_launcher",
         "setup"

@@ -103,7 +103,8 @@
       "required": ["value", "status"],
       "properties": {
         "value": { "type": ["string", "null"] },
-        "status": { "enum": ["recorded", "bespoke"] },
+        "status": { "enum": ["recorded", "known_folder", "bespoke"], "description": "recorded: value is relative to the game folder. known_folder (query_mod_path only): value is relative to the Windows user folder named by base. bespoke: not declaratively recordable." },
+        "base": { "enum": ["documents", "appdata", "localappdata", "home"], "description": "known_folder only: Documents, AppData/Roaming, AppData/Local or the user profile root, as returned by electron app.getPath / Vortex util.getVortexPath." },
         "detail": { "type": "string" },
         "alternates": {
           "type": "array",

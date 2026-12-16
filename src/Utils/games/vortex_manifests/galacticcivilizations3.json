@@ -100,7 +100,7 @@
   "bespoke": [
     {
       "kind": "query_mod_path",
-      "detail": "queryModPath() returned /__ELECTRON__/documents/My Games/GalCiv3 (outside the game folder, e.g. a Documents path); not a deploy-relative path"
+      "detail": "queryModPath() result depends on platform or on which folders exist (documents:My Games/GalCiv3 | documents:My Games/GC3Crusade); not one known folder"
     },
     {
       "kind": "query_path",

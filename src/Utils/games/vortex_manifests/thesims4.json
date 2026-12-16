@@ -32,8 +32,9 @@
       "game/bin/TS4_x64.exe"
     ],
     "query_mod_path": {
-      "value": null,
-      "status": "bespoke"
+      "value": "Electronic Arts/The Sims 4/Mods/Vortex Mods",
+      "status": "known_folder",
+      "base": "documents"
     },
     "steam_app_ids": [],
     "gog_app_ids": [],
@@ -98,10 +99,6 @@
     "registerMigration": 1
   },
   "bespoke": [
-    {
-      "kind": "query_mod_path",
-      "detail": "queryModPath() returned /__ELECTRON__/documents/Electronic Arts/The Sims 4/Mods/Vortex Mods (outside the game folder, e.g. a Documents path); not a deploy-relative path"
-    },
     {
       "kind": "query_path",
       "detail": "game discovery callback (store lookups harvested, logic not translated)"

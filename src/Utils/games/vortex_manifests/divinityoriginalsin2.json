@@ -32,8 +32,9 @@
       "bin/SupportTool.exe"
     ],
     "query_mod_path": {
-      "value": null,
-      "status": "bespoke"
+      "value": "Larian Studios/Divinity Original Sin 2/Mods",
+      "status": "known_folder",
+      "base": "documents"
     },
     "steam_app_ids": [
       "435150"
@@ -71,10 +72,6 @@
   ],
   "registrations": {},
   "bespoke": [
-    {
-      "kind": "query_mod_path",
-      "detail": "queryModPath() returned /__ELECTRON__/documents/Larian Studios/Divinity Original Sin 2/Mods (outside the game folder, e.g. a Documents path); not a deploy-relative path"
-    },
     {
       "kind": "query_path",
       "detail": "game discovery callback (store lookups harvested, logic not translated)"

@@ -21,6 +21,49 @@ const fs = require('fs');
 
 const FAKE_GAME = '/__GAME__';
 const PROBE_TIMEOUT_MS = 1500;
+
+// Known Windows user folders. Extensions build Documents/AppData mod paths
+// from electron app.getPath(...) / util.getVortexPath(...); both stubs hand
+// out paths inside one fake Windows user profile laid out exactly like
+// C:\Users\<user> (Documents, AppData\Roaming, AppData\Local), so path
+// arithmetic the extension does on them stays provable: Prison Architect's
+// path.resolve(getPath('appData'), '..', 'Local', ...) lands in
+// AppData/Local just as it does on Windows. classifyKnownFolder() maps a
+// probed result back to (folder kind, relative remainder); anything that
+// leaves the fake profile, or names a folder not listed here, stays
+// bespoke. Kinds are matched longest-subpath first.
+const WIN_PROFILE = '/__WINPROFILE__';
+const KNOWN_FOLDERS = [
+  // [recorded kind, subpath under the user profile, getPath/getVortexPath names]
+  ['localappdata', 'AppData/Local', ['localAppData']],
+  ['appdata', 'AppData/Roaming', ['appData']],
+  ['documents', 'Documents', ['documents']],
+  ['home', '', ['home']],
+];
+const KNOWN_FOLDER_BY_NAME = new Map();
+for (const [, sub, names] of KNOWN_FOLDERS) {
+  for (const n of names) KNOWN_FOLDER_BY_NAME.set(n, sub ? `${WIN_PROFILE}/${sub}` : WIN_PROFILE);
+}
+
+function knownFolderPath(name, fallbackRoot) {
+  return KNOWN_FOLDER_BY_NAME.get(name) || `${fallbackRoot}/${name || ''}`;
+}
+
+function classifyKnownFolder(p) {
+  if (typeof p !== 'string') return null;
+  const s = p.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (s !== WIN_PROFILE && !s.startsWith(`${WIN_PROFILE}/`)) return null;
+  const rest = s.slice(WIN_PROFILE.length).replace(/^\/+/, '');
+  for (const [kind, sub] of KNOWN_FOLDERS) {
+    if (sub === '' || rest === sub || rest.startsWith(`${sub}/`)) {
+      const rel = sub === '' ? rest : rest.slice(sub.length).replace(/^\/+/, '');
+      const parts = rel.split('/').filter((x) => x !== '' && x !== '.');
+      if (parts.includes('..')) return null;
+      return { base: kind, value: parts.join('/') };
+    }
+  }
+  return null;
+}
 // Recorded platforms are FIXED, never the generator host's platform:
 // comparing manifests across hosts (Linux CI vs a Windows dev box) must
 // not change primaries. Pass 1 always loads as linux; executable probes
@@ -166,7 +209,7 @@ function makeUtilStub(rec) {
     // String-returning helpers: extensions call these at module scope and
     // feed the result straight into path.join(), so a permissive function
     // would crash the load (path.* type-checks its arguments).
-    getVortexPath: (kind) => `/__VORTEX__/${kind || ''}`,
+    getVortexPath: (kind) => knownFolderPath(kind, '/__VORTEX__'),
     getDownloadPath: () => '/__VORTEX__/downloads',
     getModsPath: () => '/__VORTEX__/mods',
     getAppPath: () => '/__VORTEX__',
@@ -318,7 +361,7 @@ function makeModuleStubs(rec) {
     // into path.resolve(), so electron.app must return real strings.
     'electron': (() => {
       const app = {
-        getPath: (n) => `/__ELECTRON__/${n || ''}`,
+        getPath: (n) => knownFolderPath(n, '/__ELECTRON__'),
         getVersion: () => '0.0.0',
         getName: () => 'VortexShim',
         on: () => undefined,
@@ -676,8 +719,37 @@ async function runExtension(extDir) {
       if (!r.ok || typeof r.value !== 'string') r = await probe(f.queryModPath, rawGame, [FAKE_GAME]);
       if (r.ok && typeof r.value === 'string' && (isUnderFakeGame(r.value) || !isAbsoluteAny(r.value))) {
         queryModPath = { value: relativize(r.value), status: 'recorded' };
+      } else if (r.ok && typeof r.value === 'string' && classifyKnownFolder(r.value)) {
+        // One known user folder plus a relative remainder - but only if
+        // that holds in every probe scenario. An extension that picks the
+        // folder by platform (Factorio: ~/.factorio on Linux, AppData on
+        // Windows) or by which folders exist (GalCiv3 Crusade vs base) has
+        // no single declarative answer and stays bespoke.
+        const seen = new Map();
+        for (const s of [
+          { platform: BASE_PLATFORM, existsAll: false },
+          { platform: BASE_PLATFORM, existsAll: true },
+          { platform: OTHER_PLATFORM, existsAll: false },
+          { platform: OTHER_PLATFORM, existsAll: true },
+        ]) {
+          setPlatform(s.platform);
+          rec.fsExistsAll = s.existsAll;
+          let rs = await probe(f.queryModPath, rawGame, [discovery]);
+          if (!rs.ok || typeof rs.value !== 'string') rs = await probe(f.queryModPath, rawGame, [FAKE_GAME]);
+          setPlatform(BASE_PLATFORM);
+          rec.fsExistsAll = false;
+          const shown = rs.ok ? String(rs.value).replace(/\\/g, '/') : `error: ${rs.error}`;
+          const known = rs.ok ? classifyKnownFolder(rs.value) : null;
+          seen.set(known ? `${known.base}:${known.value}` : shown, known);
+        }
+        const [only] = seen.values();
+        if (seen.size === 1 && only) {
+          queryModPath = { value: only.value, status: 'known_folder', base: only.base };
+        } else {
+          bespoke.push({ kind: 'query_mod_path', detail: `queryModPath() result depends on platform or on which folders exist (${[...seen.keys()].join(' | ')}); not one known folder` });
+        }
       } else if (r.ok && typeof r.value === 'string') {
-        bespoke.push({ kind: 'query_mod_path', detail: `queryModPath() returned ${r.value} (outside the game folder, e.g. a Documents path); not a deploy-relative path` });
+        bespoke.push({ kind: 'query_mod_path', detail: `queryModPath() returned ${r.value} (outside the game folder and not under a known user folder: documents, appdata, localappdata, home)` });
       } else {
         bespoke.push({ kind: 'query_mod_path', detail: r.ok ? 'queryModPath() probe did not return a string' : r.error });
       }
@@ -852,4 +924,4 @@ async function runExtension(extDir) {
   };
 }
 
-module.exports = { runExtension, FAKE_GAME };
+module.exports = { runExtension, FAKE_GAME, classifyKnownFolder, knownFolderPath };
