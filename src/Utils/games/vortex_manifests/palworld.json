@@ -8,7 +8,8 @@
     "build": "typescript 4.9.5 transpileModule (build-community.js, tsconfig.json options)",
     "info_name": "Game: Palworld",
     "info_version": "0.5.0",
-    "info_author": "Nexus Mods"
+    "info_author": "Nexus Mods",
+    "nexus_extension": "https://www.nexusmods.com/site/mods/770"
   },
   "attribution": {
     "license": "GPL-3.0-only",

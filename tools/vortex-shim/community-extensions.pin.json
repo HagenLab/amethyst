@@ -1,19 +1,1919 @@
 {
   "repo": "ChemGuy1611/ChemBoy1-Vortex-Games",
-  "commit": "4344eecaa88c76b0d37c68962f585bc6eb80de29",
-  "commit_date": "2026-11-23",
+  "commit": "8646315356b8518fcdfa0c784317e4e9246214a2",
+  "commit_date": "2026-12-15",
   "license": "GPL-3.0",
   "copyright": "ChemBoy1 (ChemGuy1611/ChemBoy1-Vortex-Games)",
-  "note": "Vortex game extensions that ship only as Nexus community extensions (not in Nexus-Mods/vortex-games). Top-level repo/commit/commit_date/license/copyright are the defaults; an extension entry may override them with its own. Files are fetched from <dir>/ in the repo unless the entry sets `repo_subdir` (\"\" = repo root). Each entry is fetched file-by-file at its pinned commit and recorded by the same shim. `replaces_vortex_games_stub` drops the vortex-games registerGameStub placeholder of the same dir in favour of the real extension. `build` entries ship TypeScript: build-community.js transpiles them with the pinned typescript version before recording. Bump deliberately: edit the commit, regenerate, review the diff, commit together.",
+  "note": "Vortex game extensions that ship as Nexus community extensions (not in Nexus-Mods/vortex-games): every game-* extension of ChemBoy1's repo plus standalone Nexus-Mods extension repos. Top-level repo/commit/commit_date/license/copyright are the defaults; an extension entry may override them with its own. Files are fetched from <dir>/ in the repo unless the entry sets `repo_subdir` (\"\" = repo root), by fetch-community.js (depth-1 blobless sparse fetch of exactly the listed files at the pinned commit) and recorded by the same shim. Default-repo entries are (re)derived by `fetch-community.js discover [--commit <sha>]`; `skipped` maps a default-repo dir to why it is not pinned. `replaces_vortex_games_stub` drops the vortex-games registerGameStub placeholder of the same dir in favour of the real extension. `build` entries ship TypeScript: build-community.js transpiles them with the pinned typescript version before recording. Bump deliberately: run discover with the new commit, regenerate, review the diff, commit together.",
+  "skipped": {},
   "extensions": [
+    {
+      "dir": "game-abioticfactor",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1392",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "info.json",
+        "modio_browser.js"
+      ]
+    },
+    {
+      "dir": "game-ageofmythologyretold",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1028",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-alanwake2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/836",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-alienisolation",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/968",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-animeshopsimulator",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2460",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-anno117paxromana",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1531",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "modio_browser.js"
+      ]
+    },
+    {
+      "dir": "game-aplaguetalerequiem",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/837",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-apocalypter",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2472",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-armoredcore6firesofrubicon",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-aska",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1549",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-assassinscreed",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/976",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedbrotherhood",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/989",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedii",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/977",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreediii",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/978",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreediiiremastered",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/979",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedivblackflag",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/971",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedmirage",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/932",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedodyssey",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/910",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedorigins",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/887",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedrevelations",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/990",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedrogue",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/988",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedshadows",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/973",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedsyndicate",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/987",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedunity",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/878",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-assassinscreedvalhalla",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/931",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-atomicheart",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1832",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-avowed",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/965",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-balatro",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1315",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "gamebanana_browser.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-ballxpit",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1545",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-batmanarkhamasylum",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1536",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-batmanarkhamcity",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1870",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-batmanarkhamorigins",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1989",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-battlefield1",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/847",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-beastofreincarnation",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2163",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-bellwright",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1065",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-bioshock",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/920",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-bioshock2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/921",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-bioshockinfinite",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/922",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-blackmythwukong",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/957",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-bloodborne",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/64",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-bloodthief",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1528",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-blueprince",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1519",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-borderlands",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1450",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-borderlands2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1448",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-borderlands3",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1451",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-borderlands4",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1428",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-burglingnomes",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1702",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-cairn",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1674",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-carmechanicsimulator2027",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2492",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-castlevaniabelmontscurse",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2457",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-civilisationvi",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1183",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-civilizationvii",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1182",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-clairobscurexpedition33",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1279",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-clivebarkershellraiserrevival",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2432",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-cloverpit",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1496",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-codevein2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1646",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-control",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/162",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-controlresonant",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2366",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-crimsondesert",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1746",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-crisoltheaterofidols",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1690",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-cronosthenewdawn",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1421",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-daemonxmachinatitanicscion",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1429",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-darkmessiahofmightandmagic",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1056",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "moddb_browser.js",
+        "moddb_downloader.js"
+      ]
+    },
+    {
+      "dir": "game-deadasdisco",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1626",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-deadrisingdeluxeremaster",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1046",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-deathstranding2onthebeach",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1796",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
     {
       "dir": "game-deusex",
       "nexus_extension": "https://www.nexusmods.com/site/mods/1462",
       "files": [
         "index.js",
+        "base_browser.js",
         "info.json",
-        "moddb_browser.js",
-        "base_browser.js"
+        "moddb_browser.js"
+      ]
+    },
+    {
+      "dir": "game-deusexhumanrevolution",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1468",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-deusexinvisiblewar",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1463",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "moddb_browser.js"
+      ]
+    },
+    {
+      "dir": "game-deusexmankinddivided",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1466",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-devilmaycry5",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/434",
+      "replaces_vortex_games_stub": "game-dmc5",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-digimonstorytimestranger",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1480",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dimraeth",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2437",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-diplomacyisnotanoption",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1070",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-discoelysium",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1643",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-dishonored",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/924",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dishonored2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/925",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dishonoreddeathoftheoutsider",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1532",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dispatch",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1552",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-doom",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/677",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-doom3",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/686",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "gamebanana_browser.js",
+        "info.json",
+        "moddb_browser.js"
+      ]
+    },
+    {
+      "dir": "game-doometernal",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/865",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "gamebanana_downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-doomthedarkages",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1254",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dragonageinquisition",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/876",
+      "files": [
+        "index.js",
+        "dropbox_downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dragonagetheveilguard",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1075",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dragonballsparkingzero",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1055",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dragonquest1and2hd2dremake",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1514",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dragonquest7reimagined",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1647",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dragonquestmonstersthewitheredworld",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2725",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dragonsdogma2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/851",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dreadmoor",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2598",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dressmaker",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2442",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dyinglightthebeast",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1456",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-dynastywarriors3completeeditionremastered",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2430",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-escapefromduckov",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1517",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-europauniversalisiv",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1526",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-europauniversalisv",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1524",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-fantasylifeithegirlwhostealstime",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1785",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-farcry3",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/953",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "fcmodding_browser.js",
+        "fcmodding_downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-farcry4",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1474",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "fcmodding_browser.js",
+        "fcmodding_downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-farcry5",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1476",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "fcmodding_browser.js",
+        "fcmodding_downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-farcry6",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1477",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "fcmodding_browser.js",
+        "fcmodding_downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-farcrynewdawn",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1478",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "fcmodding_browser.js",
+        "fcmodding_downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-farcryprimal",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1473",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "fcmodding_browser.js",
+        "fcmodding_downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-farfarwest",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1900",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-farmingsimulator25",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1102",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-fatekeeper",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1960",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-finalfantasy16",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1041",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-finalfantasy7rebirth",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1150",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-finalfantasyresonance",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2510",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-finalfantasytacticstheivalicechronicles",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1515",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-footballmanager26",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1523",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-forzahorizon6",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1913",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-frostpunk2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/960",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "info.json",
+        "modio_browser.js"
+      ]
+    },
+    {
+      "dir": "game-gearsofwareday",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2433",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-ghostoftsushima",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/879",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-ghostreconbreakpoint",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/972",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-ghostreconwildlands",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2170",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-godofwar",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/340",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-godofwarragnarok",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/959",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-godzilladestroyallmonstersmeleeremastered",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2591",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-grimshire",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1797",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-gzdoom",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1319",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "info.json",
+        "moddb_browser.js"
+      ]
+    },
+    {
+      "dir": "game-hades",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1137",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-hades2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1138",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "thunderstore_browser.js",
+        "thunderstore_downloader.js"
+      ]
+    },
+    {
+      "dir": "game-halloweenthegame",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2428",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-halowarsdefinitiveedition",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-harvestmoonechoesofteradea",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2592",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-helldivers2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/845",
+      "files": [
+        "index.js",
+        "archives.json",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json",
+        "modworkshop_browser.js"
+      ]
+    },
+    {
+      "dir": "game-hellisus",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1417",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-highonlife",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/509",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-highonlife2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1648",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-hitman3",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2232",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-hogwartslegacy",
+      "repo": "Nexus-Mods/game-hogwartslegacy",
+      "commit": "10088b781d494f5190914f460291d979bb12a995",
+      "commit_date": "2023-05-24",
+      "repo_subdir": "",
+      "license": "GPL-3.0",
+      "copyright": "Black Tree Gaming Ltd. and Nexus Mods contributors (Nexus-Mods/game-hogwartslegacy)",
+      "entry": "src/index.ts",
+      "build": {
+        "typescript": "4.9.5",
+        "tsconfig": "tsconfig.json",
+        "root": "src"
+      },
+      "files": [
+        "package.json",
+        "src/VortexCommands.ts",
+        "src/VortexEvents.ts",
+        "src/VortexUtils.ts",
+        "src/actions/luaActions.ts",
+        "src/common.ts",
+        "src/index.ts",
+        "src/installers/hogwarts-installer-bp-lua.ts",
+        "src/installers/hogwarts-installer-movies.ts",
+        "src/merges/movies-merge.ts",
+        "src/migration.ts",
+        "src/modtypes/hogwarts-PAK-modtype.ts",
+        "src/modtypes/hogwarts-modtype-movies.ts",
+        "src/reducers/luaReducer.ts",
+        "src/types.ts",
+        "src/util/luaModsUtil.ts",
+        "src/views/LuaModsLoadOrderEntry.tsx",
+        "src/views/LuaModsLoadOrderInfo.tsx",
+        "src/views/LuaModsLoadOrderPage.tsx",
+        "src/views/LuaModsLoadOrderPanel.tsx",
+        "tsconfig.json"
+      ]
+    },
+    {
+      "dir": "game-hollowknight",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/376",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-hollowknightsilksong",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1420",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-horizonforbiddenwest",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/844",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-horizonzerodawnremastered",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1077",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-howtofish",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2211",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-humanitz",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/691",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-incursionredriver",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2754",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-indianajonesandthegreatcircle",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1123",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-inzoi",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1241",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-jurassicworldevolution3",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1503",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-keeper",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1504",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-kingdomcomedeliverance2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1146",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-legobatmanlegacyofthedarkknight",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1935",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-liesofp",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/852",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-likeadragonpirateyakuzainhawaii",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1191",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-lobotomycorporation",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2278",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-lookoutside",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1449",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-lordsofthefallen2023",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1276",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-lostsoulaside",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1415",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-lotrwarinthenorthle",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2214",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-madmax",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1844",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-mandragorawhispersofthewitchtree",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1284",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-manorlords",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/868",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-marvelrivals",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1132",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-marvelsspiderman2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1166",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-marvelsspidermanremastered",
+      "repo": "Nexus-Mods/game-marvelsspidermanremastered",
+      "commit": "67d8a40ce0f9729f99fe6173f13e68d53dbf6ecf",
+      "commit_date": "2022-12-01",
+      "repo_subdir": "",
+      "license": "GPL-3.0",
+      "copyright": "Black Tree Gaming Ltd. and Nexus Mods contributors (Nexus-Mods/game-marvelsspidermanremastered)",
+      "entry": "src/index.ts",
+      "build": {
+        "typescript": "4.9.5",
+        "tsconfig": "tsconfig.json",
+        "root": "src"
+      },
+      "files": [
+        "package.json",
+        "src/Attrib.tsx",
+        "src/common.ts",
+        "src/index.ts",
+        "src/installers.ts",
+        "src/toolIntegration.ts",
+        "src/util.ts",
+        "tsconfig.json"
+      ]
+    },
+    {
+      "dir": "game-masseffectandromeda",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/877",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-masseffectlegendaryedition",
+      "repo": "Nexus-Mods/game-masseffectlegendaryedition",
+      "commit": "84bbd3ea1695acd6c8013103c7cad82c88cbff3c",
+      "commit_date": "2021-06-08",
+      "repo_subdir": "",
+      "license": "GPL-3.0",
+      "copyright": "Black Tree Gaming Ltd. and Nexus Mods contributors (Nexus-Mods/game-masseffectlegendaryedition)",
+      "entry": "src/index.tsx",
+      "build": {
+        "typescript": "4.9.5",
+        "tsconfig": "tsconfig.json",
+        "root": "src"
+      },
+      "files": [
+        "package.json",
+        "src/index.tsx",
+        "tsconfig.json"
+      ]
+    },
+    {
+      "dir": "game-mechwarrior5clans",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1074",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-megabonk",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1495",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-menace",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1686",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-metaleden",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1425",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-metalgearsoliddeltasnakeeater",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1411",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-metalgearsolidvtpp",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2196",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "codeberg_downloader.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-metaphorrefantazio",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1062",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-metroexodus",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/907",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "modio_browser.js"
+      ]
+    },
+    {
+      "dir": "game-mewgenics",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1691",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "modworkshop_browser.js"
+      ]
+    },
+    {
+      "dir": "game-middleearthshadowofwar",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/375",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-mirthwood",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1272",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-misery",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1795",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-monsterhunterrise",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/349",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-monsterhunterstories3twistedreflection",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1740",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-monsterhunterwilds",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1149",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-moonsweepers",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2517",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-mortalkombat",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1066",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-mousepiforhire",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1835",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-myheroacademiaallsjustice",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1687",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-mywintercar",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1600",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-needforspeedheat",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1994",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-needforspeedunbound",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1993",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-ninjagaiden2black",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1159",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-ninjagaidenfour",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1501",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-ninjagaidenmastercollection",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1171",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-nioh2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1628",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-nioh3",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1676",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-nobodywantstodie",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/975",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-norse",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1700",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-oblivionremastered",
+      "repo": "Nexus-Mods/game-oblivionremastered",
+      "commit": "489f6b9683b4fa928ee412072430ae0ae2f1706a",
+      "commit_date": "2025-07-02",
+      "repo_subdir": "",
+      "license": "GPL-3.0",
+      "copyright": "Black Tree Gaming Ltd. and Nexus Mods contributors (Nexus-Mods/game-oblivionremastered)",
+      "entry": "src/index.ts",
+      "build": {
+        "typescript": "4.9.5",
+        "tsconfig": "tsconfig.json",
+        "root": "src"
+      },
+      "files": [
+        "package.json",
+        "src/OblivionReLoadOrder.tsx",
+        "src/actions.ts",
+        "src/common.ts",
+        "src/downloader.ts",
+        "src/eventHandlers.ts",
+        "src/index.ts",
+        "src/iniMerger.ts",
+        "src/installers.ts",
+        "src/migrations.ts",
+        "src/modTypes.ts",
+        "src/modsFile.ts",
+        "src/reducers.ts",
+        "src/selectors.ts",
+        "src/stopPatterns.ts",
+        "src/tests.ts",
+        "src/types.ts",
+        "src/util.ts",
+        "src/views/InfoPanel.tsx",
+        "src/views/Settings.tsx",
+        "tsconfig.json"
+      ]
+    },
+    {
+      "dir": "game-octopathtraveler0",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1566",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-ofashandsteel",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1606",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-onimushawayofthesword",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2268",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-overthehill",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2467",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "modio_browser.js"
+      ]
+    },
+    {
+      "dir": "game-painkiller",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1505",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-painkillerblackedition",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1506",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "moddb_browser.js"
       ]
     },
     {
@@ -50,6 +1950,1037 @@
         "src/unrealPakParser.ts",
         "src/util.ts",
         "src/views/Settings.tsx"
+      ]
+    },
+    {
+      "dir": "game-pathologic2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1631",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-pathologic3",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1629",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-pcbuildingsimulator",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1493",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-pcbuildingsimulator2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1494",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-peak",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1356",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-phantombladezero",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-pillarsofeternity2",
+      "repo": "Nexus-Mods/game-pillarsofeternity2",
+      "commit": "242e3a4a831f8a49b2ea46e17c1f7413956a550e",
+      "commit_date": "2024-04-02",
+      "repo_subdir": "",
+      "license": "GPL-3.0",
+      "copyright": "Black Tree Gaming Ltd. and Nexus Mods contributors (Nexus-Mods/game-pillarsofeternity2)",
+      "entry": "src/index.ts",
+      "build": {
+        "typescript": "4.9.5",
+        "tsconfig": "tsconfig.json",
+        "root": "src"
+      },
+      "files": [
+        "package.json",
+        "src/index.ts",
+        "src/sync.ts",
+        "src/types.ts",
+        "src/views/DraggableList.tsx",
+        "src/views/LoadOrder.tsx",
+        "src/views/LoadOrderEntry.tsx",
+        "tsconfig.json"
+      ]
+    },
+    {
+      "dir": "game-planetcoaster2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1103",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-pragmata",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1652",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-prey2017",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/711",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-prodeus",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1794",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-quarantinezonethelastcheck",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1641",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "info.json",
+        "modio_browser.js"
+      ]
+    },
+    {
+      "dir": "game-queensdomain",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2558",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-rage",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1639",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-railroader",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2206",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-reanimal",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1649",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-reddeadredemption",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1079",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-reddeadredemption2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2627",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "info.json",
+        "razedmods_downloader.js",
+        "rdr2mods_browser.js"
+      ]
+    },
+    {
+      "dir": "game-redfactionguerrillaremarstered",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1145",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "moddb_browser.js"
+      ]
+    },
+    {
+      "dir": "game-residentevil22019",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/432",
+      "replaces_vortex_games_stub": "game-re2remake",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-residentevil32020",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/433",
+      "replaces_vortex_games_stub": "game-re3remake",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-residentevil4",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1869",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-residentevil42023",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/913",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-residentevil5goldedition",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/915",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-residentevil6",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2029",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-residentevil7",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/914",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-residentevilrequiem",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1653",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-residentevilvillage",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/237",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-resonanceaplaguetalelegacy",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2239",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-returntocastlewolfenstein",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/937",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json",
+        "moddb_browser.js",
+        "moddb_downloader.js"
+      ]
+    },
+    {
+      "dir": "game-riseofthetombraider",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/905",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-roadtovostok",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1853",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "info.json",
+        "modworkshop_browser.js",
+        "modworkshop_downloader.js"
+      ]
+    },
+    {
+      "dir": "game-robocoproguecity",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/892",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-rocksmith2014editionremastered",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1240",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-romeoisadeadman",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1693",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-romestead",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2311",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-routine",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1575",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-runefactoryguardiansofazuma",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1431",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-runescapedragonwilds",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1273",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-rvthereyet",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1509",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-sacred2remaster",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1544",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-selaco",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1479",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-senuassagahellblade2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/888",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-shadowofthetombraider",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/906",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-sifu",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1063",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-silenthill2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/963",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-silenthillf",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1458",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-silenthilltownfall",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2364",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-silverpines",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2458",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-slaythespire2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1727",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-stalker2heartofchornobyl",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/958",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "info.json",
+        "modio_browser.js"
+      ]
+    },
+    {
+      "dir": "game-starrupture",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1616",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-starsandisland",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1701",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-starwarsbattlefront22017",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/112",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-starwarsgalacticracer",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2425",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-starwarsoutlaws",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/970",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-starwarszerocompany",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-stateofdecay2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/946",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-stellarblade",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1324",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-storyofseasonsgrandbazaar",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1784",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-streetfighter6",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/956",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-styxbladesofgreed",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1650",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-subnautica2",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-surroundead",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1637",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-systemshock2023",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/923",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-systemshock225thanniversaryremaster",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1359",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "moddb_browser.js"
+      ]
+    },
+    {
+      "dir": "game-taintedgrailthefallofavalon",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-tekken8",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1833",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-thebloodofdawnwalker",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-thehuntercallofthewild",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1432",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-thelastcaretaker",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1624",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-thelastofuspart1",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/839",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-thelastofuspart2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1250",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-thelordoftheringsreturntomoria",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1635",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-theouterworlds",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/964",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-theouterworlds2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1498",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-thesinkingcity2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2207",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-titanquest2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1430",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-tombraider2013",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/893",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-trailsintheskyfirstchapter",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1530",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-trepang2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/981",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-unchartedlegacyofthievescollection",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1048",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-unrealtournament2004",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1703",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "gamebanana_browser.js",
+        "info.json",
+        "moddb_browser.js"
+      ]
+    },
+    {
+      "dir": "game-untildawn",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1049",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-valheim",
+      "repo": "Nexus-Mods/game-valheim",
+      "commit": "b5a9b7c6197d8db4f6fba2b8f78edc2c74480338",
+      "commit_date": "2025-08-26",
+      "repo_subdir": "",
+      "license": "GPL-3.0",
+      "copyright": "Black Tree Gaming Ltd. and Nexus Mods contributors (Nexus-Mods/game-valheim)",
+      "entry": "src/index.ts",
+      "build": {
+        "typescript": "4.9.5",
+        "tsconfig": "tsconfig.json",
+        "root": "src"
+      },
+      "files": [
+        "info.json",
+        "package.json",
+        "src/common.ts",
+        "src/githubDownloader.ts",
+        "src/index.ts",
+        "src/installers.ts",
+        "src/migrations.ts",
+        "src/payloadDeployer.ts",
+        "src/r2Vortex.ts",
+        "src/tests.ts",
+        "src/types.ts",
+        "src/unstrippedAssembly.ts",
+        "src/views/UpdateDialog.tsx",
+        "tsconfig.json"
+      ]
+    },
+    {
+      "dir": "game-valormortis",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2447",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-vein",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1625",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-vermintide2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/838",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-voidtrain",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1540",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-vtmbloodlines2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1500",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-warhammer40000boltgun",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/679",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-warhammer40000boltgun2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2454",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-warhammer40000darkheresy",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-warhammer40000dawnofwariv",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2668",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-warhammer40000spacemarine",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/894",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-warhammer40000spacemarine2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/961",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-warhammer40kdarktide",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-warhammer40kroguetrader",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1627",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-warhammersurvivors",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2584",
+      "files": [
+        "index.js",
+        "bepinexbe_downloader.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-watchdogs",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1995",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-watchdogs2",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2630",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-watchdogslegion",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2631",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-welcometoelderfield",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/2429",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-whiskerwood",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1534",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-windrose",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1752",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "downloader.js",
+        "info.json",
+        "thunderstore_browser.js"
+      ]
+    },
+    {
+      "dir": "game-witchfire",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/662",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-wolfenstein2009",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/985",
+      "files": [
+        "index.js",
+        "base_browser.js",
+        "info.json",
+        "moddb_browser.js"
+      ]
+    },
+    {
+      "dir": "game-wuchangfallenfeathers",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1385",
+      "files": [
+        "index.js",
+        "downloader.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-xcom",
+      "files": [
+        "index.js",
+        "info.json"
+      ]
+    },
+    {
+      "dir": "game-yakuzakiwami3",
+      "nexus_extension": "https://www.nexusmods.com/site/mods/1815",
+      "files": [
+        "index.js",
+        "info.json"
       ]
     }
   ]

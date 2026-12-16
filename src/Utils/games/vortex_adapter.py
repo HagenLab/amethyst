@@ -117,6 +117,27 @@ def load_index() -> dict:
     return json.loads((load_manifests_dir() / "index.json").read_text(encoding="utf-8"))
 
 
+#: Executables every Xbox PC (Game Pass / Microsoft Store) game ships as its
+#: launcher. Community extensions return them when the Xbox build is found
+#: (recorded as alternates), but the name identifies no particular game, so
+#: as an alternate it would let any Game Pass install (or Lutris/Bottles
+#: entry) match this definition. Never offered as an exe alternate.
+GENERIC_LAUNCHER_EXES = frozenset({"gamelaunchhelper.exe"})
+
+
+def _is_template_placeholder(value) -> bool:
+    """True for an unfinished extension-template path such as ``XXX.exe``.
+
+    ChemBoy1's extension template marks every value still to be filled in
+    as ``XXX``; an extension published with it (e.g. ``Binaries/Win32/
+    XXX.exe``) has no real executable or folder to translate.
+    """
+    if not isinstance(value, str):
+        return False
+    return any(part.split(".", 1)[0] == "XXX"
+               for part in value.replace("\\", "/").split("/"))
+
+
 def _relative_dest(value):
     """Return a definition-safe relative dest, or None if not expressible."""
     if value is None:
@@ -195,6 +216,12 @@ def manifest_to_definition(manifest: dict) -> dict:
     exe = (game.get("executable") or {}).get("value")
     if not exe or (game.get("executable") or {}).get("status") != "recorded":
         raise VortexAdapterError("executable_bespoke", "executable() was not declaratively recorded")
+    if _is_template_placeholder(exe):
+        raise VortexAdapterError(
+            "executable_placeholder",
+            f"executable() returns the extension template placeholder {exe!r}; the "
+            "upstream extension was published unfinished (no real executable to match)",
+        )
 
     qmp = game.get("query_mod_path") or {}
     mod_data_base = "game"
@@ -307,6 +334,9 @@ def manifest_to_definition(manifest: dict) -> dict:
     alts: list[str] = []
     for alt in (game.get("executable") or {}).get("alternates") or []:
         alt = str(alt).replace("\\", "/")
+        if alt.rsplit("/", 1)[-1].casefold() in GENERIC_LAUNCHER_EXES or _is_template_placeholder(alt):
+            warnings.append(f"exe_alt_skipped:{alt} (shared launcher or template placeholder, not game-specific)")
+            continue
         if (alt != definition["exe_name"] and alt not in native_exes
                 and _relative_dest(alt) and alt not in alts):
             alts.append(alt)
@@ -330,6 +360,9 @@ def manifest_to_definition(manifest: dict) -> dict:
             continue
         mpath = mod_type.get("path") or {}
         dest = _relative_dest(mpath.get("value")) if mpath.get("status") == "recorded" else None
+        if dest is not None and _is_template_placeholder(dest):
+            warnings.append(f"mod_type_skipped:{type_id} (template placeholder destination {dest})")
+            continue
         if dest is None:
             warnings.append(f"mod_type_skipped:{type_id} (no declarative destination)")
             continue

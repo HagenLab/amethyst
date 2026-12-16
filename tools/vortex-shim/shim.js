@@ -12,7 +12,8 @@
  *
  * SPDX-License-Identifier: GPL-3.0-only
  * This shim is original support code for HagenLab/amethyst. It executes
- * third-party Vortex extensions (GPL-3, Nexus-Mods/vortex-games) *against a
+ * third-party Vortex extensions (GPL-3: Nexus-Mods/vortex-games and the
+ * Nexus community extensions in community-extensions.pin.json) *against a
  * stub*; resulting manifests carry the upstream attribution.
  */
 const Module = require('module');
@@ -100,6 +101,19 @@ function makePermissive(label) {
   return proxy;
 }
 
+// A permissive stub standing in for a whole npm module. It claims to be an
+// ES module, so TypeScript's __importStar (`import * as React from
+// 'react'`) hands it back as-is and React.Component is a stub, instead of
+// copying its (non-enumerable) keys into an empty namespace object where
+// `class X extends React.Component` then fails the load. Default and named
+// imports resolve to stubs either way.
+function permissiveModule(label) {
+  const inner = makePermissive(label);
+  return new Proxy(inner, {
+    get(t, prop) { return prop === '__esModule' ? true : t[prop]; },
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Bluebird stand-in on top of native Promise.
 // ---------------------------------------------------------------------------
@@ -181,6 +195,96 @@ function makeFsStub(rec) {
         return async () => undefined;
       }
       return undefined;
+    },
+  });
+}
+
+// Fake roots the stubs hand out (game, Windows profile, Vortex/electron
+// dirs) plus any Windows drive path: Node's own fs must never answer for
+// them from the generator host. The extension's own directory is always
+// real, also on a Windows generator host where it is itself a drive path.
+const NODE_BUILTIN_STUBS = new Set(['fs', 'node:fs', 'fs/promises', 'node:fs/promises']);
+const VIRTUAL_ROOTS = ['/__GAME__', '/__WINPROFILE__', '/__VORTEX__', '/__ELECTRON__'];
+
+function normalizeFsArg(p) {
+  let s = p;
+  if (Buffer.isBuffer(s)) s = s.toString();
+  else if (s instanceof URL) s = s.protocol === 'file:' ? s.pathname : '';
+  return typeof s === 'string' ? s.replace(/\\/g, '/') : null;
+}
+
+function isVirtualPath(p, realDir) {
+  const s = normalizeFsArg(p);
+  if (s === null) return false;
+  if (realDir) {
+    const lower = s.toLowerCase();
+    if (lower === realDir || lower.startsWith(`${realDir}/`)) return false;
+  }
+  return /^[A-Za-z]:\//.test(s) || VIRTUAL_ROOTS.some((r) => s === r || s.startsWith(`${r}/`));
+}
+
+// Node's builtin fs as seen by an extension. Most community extensions
+// (ChemBoy1's template) probe the game folder with require('fs').statSync
+// - e.g. getExecutable() returns gamelaunchhelper.exe / the EGS or GOG exe
+// when that file exists - so it must follow the same fake-game semantics as
+// the vortex-api fs stub (nothing exists, or everything does: rec.fsExistsAll)
+// instead of the generator host's filesystem. Writes to fake paths are
+// dropped. Paths outside the fake roots (the extension's own files under
+// __dirname, e.g. info.json) go to the real fs.
+function makeNodeFsStub(rec, extDir) {
+  const realDir = extDir ? normalizeFsArg(path.resolve(extDir)).replace(/\/+$/, '').toLowerCase() : null;
+  const real = fs;
+  const statResult = () => ({
+    isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false,
+    size: 0, mtime: new Date(0), mtimeMs: 0,
+  });
+  const exists = () => {
+    if (!rec.fsExistsAll) throw enoent();
+  };
+  const syncImpl = {
+    existsSync: () => !!rec.fsExistsAll,
+    statSync: () => { exists(); return statResult(); },
+    lstatSync: () => { exists(); return statResult(); },
+    accessSync: () => { exists(); },
+    readdirSync: () => [],
+    readFileSync: () => { exists(); return ''; },
+    realpathSync: (p) => p,
+  };
+  const virtualSync = (name, p) => {
+    rec.calls.push(`node-fs.${name}`);
+    const f = syncImpl[name];
+    return f ? f(p) : undefined; // writes, watchers, streams: no-op
+  };
+  const touchesVirtual = (args) => args.slice(0, 2).some((a) => isVirtualPath(a, realDir));
+  const promises = new Proxy(real.promises, {
+    get(t, prop) {
+      const v = t[prop];
+      if (typeof v !== 'function' || typeof prop !== 'string') return v;
+      return (...a) => (touchesVirtual(a)
+        ? Promise.resolve().then(() => virtualSync(`${prop}Sync`, a[0]))
+        : v.apply(t, a));
+    },
+  });
+  return new Proxy(real, {
+    get(t, prop) {
+      if (prop === 'promises') return promises;
+      const v = t[prop];
+      // Classes (Stats, ReadStream, ...) and constants pass through.
+      if (typeof v !== 'function' || typeof prop !== 'string' || /^[A-Z]/.test(prop)) return v;
+      return function nodeFsShim(...a) {
+        if (!touchesVirtual(a)) return v.apply(t, a);
+        if (prop.endsWith('Sync')) return virtualSync(prop, a[0]);
+        const cb = typeof a[a.length - 1] === 'function' ? a[a.length - 1] : null;
+        if (prop === 'exists') {
+          if (cb) setImmediate(() => cb(!!rec.fsExistsAll));
+          return undefined;
+        }
+        let res;
+        let err = null;
+        try { res = virtualSync(`${prop}Sync`, a[0]); } catch (e) { err = e; }
+        if (cb) setImmediate(() => cb(err, res));
+        return undefined;
+      };
     },
   });
 }
@@ -314,13 +418,14 @@ function makeApi(rec, vortexApi) {
 // ---------------------------------------------------------------------------
 // Module stubs
 // ---------------------------------------------------------------------------
-function makeModuleStubs(rec) {
+function makeModuleStubs(rec, extDir = null) {
   const vortexApi = makeVortexApi(rec);
   class IniParser {
     read() { return Promise.resolve({ data: {} }); }
     write() { return Promise.resolve(undefined); }
   }
   class WinapiFormat {}
+  const nodeFs = makeNodeFsStub(rec, extDir);
   const semverStub = new Proxy({}, {
     get(_t, prop) {
       if (prop === 'coerce') {
@@ -378,15 +483,15 @@ function makeModuleStubs(rec) {
         get(t, p) { if (p in t) return t[p]; if (typeof p === 'string') return makePermissive(`electron.${p}`); return undefined; },
       });
     })(),
-    'react': makePermissive('react'),
-    'react-dom': makePermissive('react-dom'),
-    'react-bootstrap': makePermissive('react-bootstrap'),
-    'react-redux': makePermissive('react-redux'),
-    'react-i18next': makePermissive('react-i18next'),
-    'redux': makePermissive('redux'),
-    'redux-act': makePermissive('redux-act'),
-    'redux-thunk': makePermissive('redux-thunk'),
-    'lodash': makePermissive('lodash'),
+    'react': permissiveModule('react'),
+    'react-dom': permissiveModule('react-dom'),
+    'react-bootstrap': permissiveModule('react-bootstrap'),
+    'react-redux': permissiveModule('react-redux'),
+    'react-i18next': permissiveModule('react-i18next'),
+    'redux': permissiveModule('redux'),
+    'redux-act': permissiveModule('redux-act'),
+    'redux-thunk': permissiveModule('redux-thunk'),
+    'lodash': permissiveModule('lodash'),
     'shortid': { generate: () => 'shim-id' },
     // Community extensions (ChemBoy1's template) resolve mod-type paths as
     // template('{gamePath}/System', {gamePath, ...}); same semantics as the
@@ -396,6 +501,14 @@ function makeModuleStubs(rec) {
       return String(str).replace(/\{([0-9a-zA-Z_]+)\}/g, (_m, k) => (vals[k] === undefined || vals[k] === null ? '' : String(vals[k])));
     },
     'relaxed-json': { parse: (s) => JSON.parse(s) },
+    // ChemBoy1's Nioh 3 / Space Marine 2 extensions read and write YAML
+    // config files with js-yaml; the shim's fs never yields file content,
+    // so parsing yields nothing and dumping yields an empty document.
+    'js-yaml': (() => {
+      const load = () => undefined;
+      const dump = () => '';
+      return { load, loadAll: () => [], safeLoad: load, dump, safeDump: dump };
+    })(),
     // Nexus-Mods/game-palworld imports axios for its UE4SS GitHub release
     // download. Recording never touches the network: every request rejects.
     'axios': (() => {
@@ -407,8 +520,14 @@ function makeModuleStubs(rec) {
       return { __esModule: true, default: axios, ...axios };
     })(),
     'uuid': { v4: () => '00000000-0000-0000-0000-000000000000', v1: () => '00000000-0000-0000-0000-000000000000' },
-    'big.js': makePermissive('big.js'),
+    'big.js': permissiveModule('big.js'),
     'fs-extra': makeFsStub(rec),
+    'fs': nodeFs,
+    'node:fs': nodeFs,
+    'fs/promises': nodeFs.promises,
+    'node:fs/promises': nodeFs.promises,
+    'original-fs': nodeFs,
+    'graceful-fs': nodeFs,
     'child_process': {
       exec: (_c, cb) => { if (cb) cb(null, '', ''); return { on: () => ({}) }; },
       execFile: (_c, _a, cb) => { if (cb) cb(null, '', ''); return { on: () => ({}) }; },
@@ -551,7 +670,7 @@ function makeRecording() {
     games: [], gameStubs: [], modTypes: [], installers: [], loadOrder: [],
     loadOrderPages: [], tools: [], otherRegistrations: [],
     registrations: {}, requiredExtensions: [], onceCount: 0,
-    calls: [], storeLookups: [], externalModules: [],
+    calls: [], storeLookups: [], externalModules: [], stubbedModules: [],
   };
 }
 
@@ -568,18 +687,32 @@ async function runExtension(extDir) {
   // in a module-scope const, a second win32 pass to harvest the other
   // platform's executable variant.
   async function loadPass(recPass) {
-    const stubs = makeModuleStubs(recPass);
+    const stubs = makeModuleStubs(recPass, extDir);
     const vortexApi = stubs['vortex-api'];
     const apiPass = makeApi(recPass, vortexApi);
     const contextPass = makeContext(recPass, apiPass);
     const origLoad = Module._load;
     Module._load = function patched(request, parent, isMain) {
       if (Object.prototype.hasOwnProperty.call(stubs, request)) {
-        if (!recPass.externalModules.includes(request)) recPass.externalModules.push(request);
+        // Node builtins (virtualized fs) are not Vortex runtime modules.
+        if (!NODE_BUILTIN_STUBS.has(request) && !recPass.externalModules.includes(request)) {
+          recPass.externalModules.push(request);
+        }
         return stubs[request];
       }
       if (request === 'vortex-api') return vortexApi;
-      return origLoad.apply(this, arguments);
+      try {
+        return origLoad.apply(this, arguments);
+      } catch (e) {
+        // A bare npm dependency the extension's webpack bundle would have
+        // inlined (ini, react-dnd, reselect, ...) but that the shim does not
+        // stub: hand out a permissive stub so registration still records,
+        // and flag it. Missing relative files still fail the load.
+        const bare = typeof request === 'string' && !/^(\.|\/|[A-Za-z]:)/.test(request);
+        if (!bare || !e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).includes(`'${request}'`)) throw e;
+        if (!recPass.stubbedModules.includes(request)) recPass.stubbedModules.push(request);
+        return permissiveModule(request);
+      }
     };
     let loadErrorPass = null;
     let mainErrorPass = null;
@@ -962,6 +1095,10 @@ async function runExtension(extDir) {
   if (rec.requiredExtensions.length) {
     bespoke.push({ kind: 'required_extensions', detail: `requireExtension(${rec.requiredExtensions.join(', ')}) not resolved by shim` });
   }
+  if (rec.stubbedModules.length) {
+    const mods = [...rec.stubbedModules].sort();
+    bespoke.push({ kind: 'stubbed_module', detail: `bundled npm dependenc${mods.length === 1 ? 'y' : 'ies'} ${mods.join(', ')} not available to the shim; replaced by a permissive stub while recording` });
+  }
   if (forcedPlatform) {
     bespoke.push({ kind: 'platform_gate', detail: `extension gates registerGame on process.platform === '${forcedPlatform}'; shim faked that platform to record it` });
   }
@@ -988,4 +1125,4 @@ async function runExtension(extDir) {
   };
 }
 
-module.exports = { runExtension, FAKE_GAME, classifyKnownFolder, knownFolderPath };
+module.exports = { runExtension, FAKE_GAME, classifyKnownFolder, knownFolderPath, isVirtualPath };

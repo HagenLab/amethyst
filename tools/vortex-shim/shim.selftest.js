@@ -3,7 +3,13 @@
  * Node selftest for the recording shim + generator CLI. Run in CI after
  * fetching the pinned vortex-games tree:
  *
- *   node tools/vortex-shim/shim.selftest.js <vortex-games-dir>
+ *   node tools/vortex-shim/shim.selftest.js <vortex-games-dir> [<community-dir>]
+ *
+ * (4) covers community-extension patterns: Node fs virtualized for fake
+ * game paths, bundled npm deps stubbed and flagged, namespace imports of
+ * module stubs, duplicate game ids rejected by generate.js; with the
+ * optional fetched community dir it also records two real ChemBoy1
+ * extensions.
  *
  * Covers the two host/shape hazards CodeRabbit flagged, plus (3) the
  * queryModPath known-user-folder rules (classifyKnownFolder + recordings,
@@ -219,6 +225,130 @@ check('module-scope capture detail names both folders',
   ((capture && capture.bespoke) || []).some((b) => b.kind === 'query_mod_path'
     && b.detail.includes('home:.capture/mods') && b.detail.includes('appdata:Capture/mods')),
   JSON.stringify(capture && capture.bespoke));
+
+// --- 4. community-extension patterns (ChemBoy1 template et al.) -------------
+// Node's own fs is virtualized for the fake game/profile paths: the
+// template's getExecutable() statSync()s the game folder for the Xbox/EGS
+// exe, which must follow the shim's nothing-exists / everything-exists
+// scenarios (not the host fs), while the extension's own files still read.
+const nodeFsDir = writeExt('game-nodefs', `
+const fs = require('fs');
+const path = require('path');
+const info = JSON.parse(fs.readFileSync(path.join(__dirname, 'info.json'), 'utf8'));
+function statCheckSync(gamePath, file) {
+  try { fs.statSync(path.join(gamePath, file)); return true; } catch { return false; }
+}
+function getExecutable(discoveryPath) {
+  if (statCheckSync(discoveryPath, 'gamelaunchhelper.exe')) return 'gamelaunchhelper.exe';
+  if (statCheckSync(discoveryPath, 'Game_EGS.exe')) return 'Game_EGS.exe';
+  return 'Game.exe';
+}
+module.exports = { default: (context) => {
+  fs.writeFileSync('/__GAME__/should-not-be-written', 'x');
+  context.registerGame({ id: info.id, name: 'Node FS', executable: getExecutable,
+    queryModPath: () => '.', requiredFiles: ['Game.exe'] });
+  return true;
+} };
+`);
+fs.writeFileSync(path.join(nodeFsDir, 'info.json'), '{ "id": "nodefs" }');
+const nodeFs = runOne(nodeFsDir);
+check('node fs: extension reads its own files (real fs outside fake roots)',
+  !!nodeFs && nodeFs.game && nodeFs.game.id === 'nodefs', JSON.stringify(nodeFs && nodeFs.errors));
+check('node fs: game-folder statSync follows the shim scenarios (Xbox exe harvested as alternate)',
+  !!nodeFs && nodeFs.game.executable.value === 'Game.exe'
+    && JSON.stringify(nodeFs.game.executable.alternates) === JSON.stringify(['gamelaunchhelper.exe']),
+  JSON.stringify(nodeFs && nodeFs.game.executable));
+check('node fs: builtin fs is not listed as an external module',
+  !!nodeFs && !nodeFs.external_modules.includes('fs'), JSON.stringify(nodeFs && nodeFs.external_modules));
+check('node fs: writes to the fake game folder are dropped', !fs.existsSync('/__GAME__/should-not-be-written'));
+
+// Which Node-fs paths are fake: the fake roots and any Windows drive path,
+// except the extension's own directory (a drive path on a Windows host).
+{
+  const { isVirtualPath } = require('./shim');
+  const extOnWin = 'c:/users/dev/vortex-community/game-x';
+  const vcases = [
+    ['/__GAME__/Binaries/Game.exe', null, true],
+    ['/__WINPROFILE__/Documents/My Games', null, true],
+    ['C:\\Program Files (x86)\\Steam\\steamapps', null, true],
+    ['/tmp/vortex-community/game-x/info.json', '/tmp/vortex-community/game-x', false],
+    ['C:\\Users\\Dev\\vortex-community\\game-x\\info.json', extOnWin, false],
+    ['C:\\Users\\Dev\\vortex-community\\game-xy\\info.json', extOnWin, true],
+    ['C:\\Games\\Game.exe', extOnWin, true],
+    [Buffer.from('/__GAME__/x'), null, true],
+    [3, null, false],
+  ];
+  for (const [p, realDir, want] of vcases) {
+    check(`isVirtualPath(${String(p)}, ${realDir})`, isVirtualPath(p, realDir) === want);
+  }
+}
+
+// Bundled npm deps the shim does not stub become permissive stubs flagged
+// as stubbed_module; `import * as React` namespace imports of module stubs
+// keep their members (class extends React.Component); js-yaml is stubbed.
+const bundled = runOne(writeExt('game-bundled', `
+var __importStar = function (mod) {
+  if (mod && mod.__esModule) return mod;
+  var result = {};
+  if (mod != null) for (var k in mod) if (k !== 'default' && Object.prototype.hasOwnProperty.call(mod, k)) result[k] = mod[k];
+  result.default = mod;
+  return result;
+};
+const React = __importStar(require('react'));
+const ini = require('ini');
+const yaml = require('js-yaml');
+const { DndProvider } = require('react-dnd');
+class View extends React.Component {}
+yaml.load('a: 1');
+module.exports = { default: (context) => {
+  context.registerGame({ id: 'bundled', name: 'Bundled', executable: () => 'bundled.exe',
+    queryModPath: () => 'Mods', requiredFiles: [] });
+  return true;
+} };
+`));
+check('bundled deps: recording succeeds', !!bundled && bundled.status === 'partial' && bundled.game.id === 'bundled',
+  JSON.stringify(bundled && bundled.errors));
+check('bundled deps: stubbed_module names exactly the unstubbed deps',
+  !!bundled && bundled.bespoke.some((b) => b.kind === 'stubbed_module' && b.detail.includes('ini, react-dnd')
+    && !b.detail.includes('js-yaml') && !b.detail.includes('react,')),
+  JSON.stringify(bundled && bundled.bespoke));
+const missingRel = runOne(writeExt('game-missingrel', `
+require('./not-shipped');
+module.exports = { default: () => true };
+`));
+check('missing relative module still fails the load',
+  !!missingRel && missingRel.status === 'failed' && missingRel.errors[0].includes('not-shipped'),
+  JSON.stringify(missingRel && missingRel.errors));
+
+// generate.js: two extensions registering one game id must not silently
+// overwrite each other's manifest.
+{
+  const dupSrc = path.join(preloadDir, 'dupsrc');
+  for (const d of ['game-dupa', 'game-dupb']) {
+    fs.mkdirSync(path.join(dupSrc, d), { recursive: true });
+    fs.writeFileSync(path.join(dupSrc, d, 'index.js'), `
+module.exports = { default: (context) => {
+  context.registerGame({ id: 'dup', name: 'Dup', executable: () => 'dup.exe', queryModPath: () => '.' });
+  return true;
+} };
+`);
+  }
+  const res = run([gen, '--source', dupSrc, '--only', 'game-dup', '--out', path.join(preloadDir, 'dupout')]);
+  check('duplicate game id across extensions is rejected', res.status === 2 && /game id dup is registered by both game-dupa and game-dupb/.test(res.stderr),
+    `exit=${res.status} ${(res.stderr || '').split('\n').filter(Boolean).pop()}`);
+}
+
+// Optional: real pinned community extensions (CI passes the fetched dir).
+const communityDir = process.argv[3];
+if (communityDir) {
+  const alien = runOne(path.join(communityDir, 'game-alienisolation'));
+  check('community game-alienisolation: Xbox launcher harvested as alternate',
+    !!alien && alien.game.executable.value === 'AI.exe' && alien.game.executable.alternates.includes('gamelaunchhelper.exe'),
+    JSON.stringify(alien && alien.game && alien.game.executable));
+  const sm2 = runOne(path.join(communityDir, 'game-warhammer40000spacemarine2'));
+  check('community game-warhammer40000spacemarine2: loads with the js-yaml stub',
+    !!sm2 && sm2.status !== 'failed', JSON.stringify(sm2 && sm2.errors));
+}
 
 console.log(failures ? `shim.selftest: ${failures} failure(s)` : 'shim.selftest: all checks passed');
 process.exit(failures ? 1 : 0);

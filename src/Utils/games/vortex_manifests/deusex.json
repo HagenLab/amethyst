@@ -2,12 +2,13 @@
   "schema_version": 1,
   "source": {
     "repo": "ChemGuy1611/ChemBoy1-Vortex-Games",
-    "commit": "4344eecaa88c76b0d37c68962f585bc6eb80de29",
+    "commit": "8646315356b8518fcdfa0c784317e4e9246214a2",
     "extension_dir": "game-deusex",
     "extension_file": "index.js",
     "info_name": "Game: Deus Ex",
     "info_version": "1.0.4",
-    "info_author": "ChemBoy1"
+    "info_author": "ChemBoy1",
+    "nexus_extension": "https://www.nexusmods.com/site/mods/1462"
   },
   "attribution": {
     "license": "GPL-3.0-only",

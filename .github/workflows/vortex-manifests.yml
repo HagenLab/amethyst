@@ -59,26 +59,21 @@ jobs:
           curl -sL "https://github.com/Nexus-Mods/vortex-games/archive/$PIN.tar.gz" | tar xz -C /tmp
           test -d "/tmp/vortex-games-$PIN"
 
-      # Community extensions (e.g. ChemBoy1's game-deusex, Nexus-Mods'
-      # game-palworld) are fetched file by file at each entry's pinned
-      # commit (an entry's own repo/commit, else the pin file's defaults).
-      # Files live under <dir>/ in the repo unless the entry sets
-      # repo_subdir ("" = repo root, e.g. the standalone game-palworld).
+      # Community extensions (every ChemBoy1 game-* extension, Nexus-Mods'
+      # standalone game-palworld/-oblivionremastered/...) at each entry's
+      # pinned commit (an entry's own repo/commit, else the pin file's
+      # defaults): one depth-1, blobless, sparse git fetch per pinned repo
+      # of exactly the listed files (no assets, no history), copied to
+      # $COMMUNITY/<dir>/. Files live under <dir>/ in the repo unless the
+      # entry sets repo_subdir ("" = repo root).
       - name: Fetch pinned community extensions
         run: |
-          PIN_FILE=tools/vortex-shim/community-extensions.pin.json
           COMMUNITY=/tmp/vortex-community
-          jq -r '. as $p | .extensions[] | (.repo // $p.repo) as $r | (.commit // $p.commit) as $c
-                 | .dir as $d | (.repo_subdir // $d) as $sub | (if $sub == "" then "" else "\($sub)/" end) as $pre
-                 | .files[] | "\($r) \($c) \($d) \($pre)\(.) \(.)"' "$PIN_FILE" |
-            while read -r repo sha dir src f; do
-              mkdir -p "$COMMUNITY/$dir/$(dirname "$f")"
-              curl -fsSL "https://raw.githubusercontent.com/$repo/$sha/$src" -o "$COMMUNITY/$dir/$f"
-            done
+          node tools/vortex-shim/fetch-community.js fetch "$COMMUNITY" --cache /tmp/vortex-community-git
           echo "COMMUNITY=$COMMUNITY" >> "$GITHUB_ENV"
 
-      # TypeScript community extensions (game-palworld) are transpiled with
-      # the pinned typescript version before recording.
+      # TypeScript community extensions (game-palworld et al.) are
+      # transpiled with the pinned typescript version before recording.
       - name: Build TypeScript community extensions
         run: |
           TSV=$(jq -r '[.extensions[] | .build.typescript // empty] | unique | if length > 1 then error("one typescript version per pin file") else (.[0] // "") end' tools/vortex-shim/community-extensions.pin.json)
@@ -91,7 +86,7 @@ jobs:
         run: node tools/vortex-shim/generate.js --source "/tmp/vortex-games-$PIN" --community-source "$COMMUNITY" --check
 
       - name: Shim selftest (host-platform independence + arg validation)
-        run: node tools/vortex-shim/shim.selftest.js "/tmp/vortex-games-$PIN"
+        run: node tools/vortex-shim/shim.selftest.js "/tmp/vortex-games-$PIN" "$COMMUNITY"
 
       - name: Runtime adapter selftest (schema + Bloodlines worked example et al.)
         run: PYTHONPATH=src python3 -m Utils.games._vortex_adapter_selftest -v

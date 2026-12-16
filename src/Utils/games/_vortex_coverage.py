@@ -156,6 +156,7 @@ def collect_coverage() -> dict[str, Any]:
 
     index = load_index()
     entries = index.get("games", [])
+    default_repo = (index.get("source") or {}).get("repo", "")
     rows: list[dict[str, Any]] = []
 
     with _isolated_xdg():
@@ -229,6 +230,7 @@ def collect_coverage() -> dict[str, Any]:
                 rows.append({
                     "game_id": game_id,
                     "name": name,
+                    "source_repo": entry.get("source_repo") or default_repo,
                     "steam_app_ids": steam_ids,
                     "result": result,
                     "failure_reason": failure_reason,
@@ -351,6 +353,21 @@ def format_markdown(report: dict[str, Any]) -> str:
         )
         lines.append("")
 
+    by_source: dict[str, Counter] = {}
+    for row in report["rows"]:
+        by_source.setdefault(row.get("source_repo") or "—", Counter())[row["result"]] += 1
+    if by_source:
+        lines.append("| Source (pinned Vortex extensions) | Manifests | Adapter passes "
+                     "| Native handler only | Not covered |")
+        lines.append("| --- | --- | --- | --- | --- |")
+        for source, c in sorted(by_source.items(), key=lambda kv: -sum(kv[1].values())):
+            lines.append(
+                f"| {_md_escape(source)} | {sum(c.values())} "
+                f"| {c['pass'] + c['pass-with-bespoke-handler']} "
+                f"| {c[NATIVE_RESULT]} | {c[NOT_COVERED_RESULT]} |"
+            )
+        lines.append("")
+
     uncovered = [r for r in report["rows"] if r["result"] == NOT_COVERED_RESULT]
     lines.append(f"### Not covered ({len(uncovered)})")
     lines.append("")
@@ -372,15 +389,16 @@ def format_markdown(report: dict[str, Any]) -> str:
     lines.append(f"### All manifests ({total})")
     lines.append("")
     lines.append(
-        "| Game ID | Name | Steam App IDs | Result | Failure Reason "
+        "| Game ID | Name | Source | Steam App IDs | Result | Failure Reason "
         "| Native handler | Bespoke Kinds Unhandled |"
     )
-    lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for row in report["rows"]:
         reason = f"`{row['failure_reason']}`" if row["failure_reason"] else "—"
         lines.append(
             f"| `{_md_escape(row['game_id'])}` "
             f"| {_md_escape(row['name'])} "
+            f"| {_md_escape(row.get('source_repo') or '—')} "
             f"| {_md_escape(_steam_cell(row))} "
             f"| `{row['result']}` "
             f"| {reason} "
