@@ -131,7 +131,7 @@ created through `games.custom.*`), a **deploy-to-folder** engine
 | --- | --- | --- |
 | `registerGame.id`, `name` | `game_id`, `name` | generic |
 | `executable()`, `requiredFiles` | `exe_name`, `exe_name_alts` | generic; `requiredFiles` has no list equivalent beyond the exe (partial) |
-| `queryModPath()` | `mod_data_path` + `deploy_type: standard` | generic |
+| `queryModPath()` | `mod_data_path` + `deploy_type: standard` (+ `mod_data_base` for Documents/AppData folders inside the prefix) | generic when game-relative or one known user folder |
 | `mergeMods: true` | default staging-merge deploy | generic |
 | `details.steamAppId`, `environment.SteamAPPId` | `steam_id` | generic |
 | `queryPath` / `GameStoreHelper.findByAppId([steam, gog])` | `games.installations.list.start` (Steam, Heroic, Lutris, Bottles) | generic for Steam; **GOG app id has no definition field** (Heroic discovery uses its own app names, `Games/heroic_appnames.py`) - small gap |

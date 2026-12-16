@@ -392,28 +392,39 @@ def format_markdown(report: dict[str, Any]) -> str:
     adapter_failed = [
         r for r in report["rows"] if r["result"] in (NOT_COVERED_RESULT, NATIVE_RESULT)
     ]
-    docs_rows = [r for r in adapter_failed if r["failure_reason"] == "query_mod_path_bespoke"]
+    docs_reasons = ("query_mod_path_bespoke", "query_mod_path_whole_user_folder")
+    docs_rows = [r for r in adapter_failed if r["failure_reason"] in docs_reasons]
+    docs_counts = ", ".join(
+        f"`{reason}`: {sum(1 for r in docs_rows if r['failure_reason'] == reason)}"
+        for reason in docs_reasons
+    )
+    lines.append(f"### Bespoke Documents / non-game-folder group ({docs_counts})")
+    lines.append("")
     lines.append(
-        f"### Bespoke Documents / non-game-folder group (`query_mod_path_bespoke`: {len(docs_rows)})"
+        "A `queryModPath()` that is one known Windows user folder (Documents, "
+        "AppData, LocalAppData, home) plus a relative path is recorded as "
+        "`known_folder` and adapts to `mod_data_base` + `mod_data_path`, "
+        "deployed inside the game's Proton/Wine prefix. The games below still "
+        "fail: `query_mod_path_bespoke` means the path is not one known folder "
+        "in every probe scenario (it depends on the platform or on which "
+        "folders exist, or the probe failed); `query_mod_path_whole_user_folder` "
+        "means the path is a single folder directly under the user folder, i.e. "
+        "the game's whole user-data folder with its saves and settings, which "
+        "deploy/restore must not move aside:"
     )
     lines.append("")
     lines.append(
-        "Games whose `queryModPath()` targets a Documents, AppData, LocalAppData, "
-        "or home directory outside the game install folder (cannot be expressed "
-        "as a game-relative `standard`/`root` custom definition):"
-    )
-    lines.append("")
-    lines.append(
-        "| Game ID | Name | Steam App IDs | Result | Native handler "
+        "| Game ID | Name | Steam App IDs | Result | Reason | Native handler "
         "| Recorded Detail | Bespoke Kinds Unhandled |"
     )
-    lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for row in docs_rows:
         lines.append(
             f"| `{_md_escape(row['game_id'])}` "
             f"| {_md_escape(row['name'])} "
             f"| {_md_escape(_steam_cell(row))} "
             f"| `{row['result']}` "
+            f"| `{row['failure_reason']}` "
             f"| {_native_cell(row)} "
             f"| {_md_escape(row['failure_detail'])} "
             f"| {_unhandled_cell(row)} |"

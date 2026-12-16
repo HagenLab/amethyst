@@ -48,6 +48,30 @@ def resolve_compat_data(prefix_path: Path) -> Path:
     return parent
 
 
+#: Windows user folders inside a Proton/Wine prefix (the ``pfx/`` folder),
+#: keyed by the folder kind recorded in Vortex manifests and accepted as a
+#: custom definition's ``mod_data_base``. Proton always creates the
+#: ``steamuser`` account; classic Lutris prefixes are symlinked to it by
+#: ``Utils.launchers.lutris.ensure_steamuser_compat``. Native handlers
+#: (The Sims, link_game_documents) build their Documents paths from here.
+WINE_USER_FOLDERS: dict[str, str] = {
+    "home": "drive_c/users/steamuser",
+    "documents": "drive_c/users/steamuser/Documents",
+    "appdata": "drive_c/users/steamuser/AppData/Roaming",
+    "localappdata": "drive_c/users/steamuser/AppData/Local",
+}
+
+
+def prefix_user_folder(prefix_path: Path, kind: str) -> Path:
+    """Return the Windows user folder *kind* inside *prefix_path*.
+
+    *prefix_path* is the stored prefix (normally the ``pfx/`` folder; a
+    hand-typed compatdata parent is normalised). Raises ``KeyError`` for an
+    unknown kind so callers never fall back to the host's own home.
+    """
+    return normalize_prefix_path(Path(prefix_path)) / WINE_USER_FOLDERS[kind]
+
+
 def normalize_prefix_path(prefix_path: Path) -> Path:
     """Return the pfx/ folder for a hand-typed prefix path.
 

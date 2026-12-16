@@ -1469,7 +1469,13 @@ handlers. Read `games.custom.schema.get` for the field schema.
 Supply the full definition when saving. Preserve fields outside the requested
 edit. Only `name` and `exe_name` are required when creating; `game_id` is derived
 from the name if omitted. `deploy_type` is `standard`, `root`, or `ue5`.
-`mod_data_path` selects the target subdirectory. The schema describes every
+`mod_data_path` selects the target subdirectory. `mod_data_base` (optional,
+`standard` only) names the folder `mod_data_path` is relative to: `game` (the
+default, the game install folder) or `documents`, `appdata`
+(`AppData/Roaming`), `localappdata` (`AppData/Local`) or `home`, which resolve
+inside the game's Proton/Wine prefix under `drive_c/users/steamuser`. Such a
+definition needs a non-empty `mod_data_path`, and deploy/restore fail with a
+readable error until a prefix is configured. The schema describes every
 editor field, including optional arrays and dictionaries. Additional JSON
 metadata is retained. Paths inside definitions are relative; absolute paths and
 parent traversal are rejected. Installation paths belong in

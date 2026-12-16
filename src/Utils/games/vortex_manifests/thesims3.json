@@ -32,8 +32,9 @@
       "game/bin/TS3.exe"
     ],
     "query_mod_path": {
-      "value": null,
-      "status": "bespoke"
+      "value": "Electronic Arts/The Sims 3/Mods/Packages",
+      "status": "known_folder",
+      "base": "documents"
     },
     "steam_app_ids": [
       "47890"
@@ -63,10 +64,6 @@
   ],
   "registrations": {},
   "bespoke": [
-    {
-      "kind": "query_mod_path",
-      "detail": "queryModPath() returned /__ELECTRON__/documents/Electronic Arts/The Sims 3/Mods/Packages (outside the game folder, e.g. a Documents path); not a deploy-relative path"
-    },
     {
       "kind": "query_path",
       "detail": "game discovery callback (store lookups harvested, logic not translated)"

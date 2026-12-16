@@ -14,12 +14,16 @@ Mapping (docs/vortex-bridge-survey.md section 4):
   executable()                  -> exe_name (+ .exe-style requiredFiles as alts)
   queryModPath() (relative)     -> mod_data_path (deploy_type standard),
                                    or deploy_type root when it is '.'/''
+  queryModPath() (known folder) -> mod_data_base documents/appdata/
+                                   localappdata/home + mod_data_path,
+                                   resolved inside the game's Wine prefix
   details.steamAppId /
   environment.SteamAPPId        -> steam_id
   registerModType getPath()     -> vortex_mod_types {id: {dest}}
 Everything whose logic lives in an opaque callback (installers, mod-type
-test() predicates, load-order pages, version readers, Documents-folder mod
-paths, placeholder ``registerGameStub`` extensions, ...) is flagged bespoke
+test() predicates, load-order pages, version readers, mod paths that depend
+on platform or on which folders exist, placeholder ``registerGameStub``
+extensions, ...) is flagged bespoke
 in the manifest and surfaced here as a warning; games that cannot be
 expressed as a generic custom definition raise :class:`VortexAdapterError`
 with a machine-readable ``reason`` instead of guessing.
@@ -35,6 +39,9 @@ from pathlib import Path
 from Utils.games.custom_definitions import validate_definition
 
 MANIFEST_SCHEMA_VERSION = 1
+#: query_mod_path ``known_folder`` kinds the shim records; each is also a
+#: custom-definition ``mod_data_base`` (Utils.wine.prefix.WINE_USER_FOLDERS).
+KNOWN_FOLDER_BASES = ("documents", "appdata", "localappdata", "home")
 
 
 class VortexAdapterError(ValueError):
@@ -146,15 +153,51 @@ def manifest_to_definition(manifest: dict) -> dict:
         raise VortexAdapterError("executable_bespoke", "executable() was not declaratively recorded")
 
     qmp = game.get("query_mod_path") or {}
-    if qmp.get("status") != "recorded" or qmp.get("value") is None:
+    mod_data_base = "game"
+    if qmp.get("status") == "known_folder":
+        # The shim proved the path is one Windows user folder plus a
+        # relative remainder in every probe scenario; map the folder kind
+        # 1:1 onto mod_data_base (resolved inside the game's prefix).
+        mod_data_base = qmp.get("base")
+        if mod_data_base not in KNOWN_FOLDER_BASES:
+            raise VortexAdapterError(
+                "query_mod_path_bespoke", f"unknown known-folder kind {mod_data_base!r}")
+        # Same outer-whitespace strip validate_definition applies, so the
+        # component count below sees the path that will be stored.
+        raw = qmp.get("value")
+        mod_path = _relative_dest(raw.strip() if isinstance(raw, str) else raw)
+        if not mod_path:
+            raise VortexAdapterError(
+                "query_mod_path_bespoke",
+                f"queryModPath() is the bare {mod_data_base} folder or unsafe "
+                f"({qmp.get('value')!r}); refusing to deploy over a whole user folder",
+            )
+        if len(mod_path.split("/")) == 1:
+            # One component under Documents/AppData is the game's whole
+            # user-data folder (saves, settings, logs), e.g. Neverwinter
+            # Nights 2's Documents/Neverwinter Nights 2. Deploy would move
+            # it to <folder>_Core and Restore would sweep files the game
+            # wrote meanwhile (new saves) out to the overwrite folder.
+            raise VortexAdapterError(
+                "query_mod_path_whole_user_folder",
+                f"queryModPath() is {mod_data_base}/{mod_path}, a single folder directly "
+                f"under {mod_data_base}: the game's whole user-data folder (saves, "
+                "settings), not a dedicated mods folder; deploy would move it to "
+                f"{mod_path}_Core and restore would move saves written while deployed "
+                "to the overwrite folder",
+            )
+    elif qmp.get("status") != "recorded" or qmp.get("value") is None:
+        recorded = [b.get("detail") for b in bespoke
+                    if b.get("kind") == "query_mod_path" and b.get("detail")]
         raise VortexAdapterError(
             "query_mod_path_bespoke",
-            "queryModPath() is outside the game folder or opaque; "
-            "generic standard/root deploy cannot express it",
+            "queryModPath() is opaque or not one known folder"
+            + (f": {recorded[0]}" if recorded else ""),
         )
-    mod_path = _relative_dest(qmp["value"])
-    if mod_path is None:
-        raise VortexAdapterError("query_mod_path_bespoke", f"unsafe mod path {qmp['value']!r}")
+    else:
+        mod_path = _relative_dest(qmp["value"])
+        if mod_path is None:
+            raise VortexAdapterError("query_mod_path_bespoke", f"unsafe mod path {qmp['value']!r}")
 
     # Nexus domain: prefer the extension's own details.nexusPageId when it
     # is a domain string (fallout4vr -> fallout4, falloutnv -> newvegas,
@@ -194,6 +237,12 @@ def manifest_to_definition(manifest: dict) -> dict:
     else:
         definition["deploy_type"] = "standard"
         definition["mod_data_path"] = mod_path
+    if mod_data_base != "game":
+        definition["mod_data_base"] = mod_data_base
+        warnings.append(
+            f"mod_data_in_prefix:{mod_data_base}/{mod_path} "
+            "(deploys inside the game's Proton/Wine prefix; a prefix must be configured)"
+        )
 
     # Alternative executables: recorded probe variants first (Steam/GOG/
     # Epic exe picked by statSync, or the other platform's exe), then any

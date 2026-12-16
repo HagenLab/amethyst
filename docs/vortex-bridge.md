@@ -22,7 +22,11 @@ The shim records `registerGame`/`registerGameStub`, `registerModType`,
 `registerInstaller`, `registerLoadOrder[Page]`, tools and other registrations,
 then *probes* only the declarative callbacks: `executable()`,
 `queryModPath(discovery)`, mod-type `isSupported(gameId)` and `getPath(api)`,
-against a fake game path (`/__GAME__`). Probing `queryPath()`/
+against a fake game path (`/__GAME__`). Electron `app.getPath()` and
+Vortex `util.getVortexPath()` return folders inside one fake Windows user
+profile laid out like `C:\Users\<user>` (`Documents`, `AppData/Roaming`,
+`AppData/Local`), so a `queryModPath()` built from one of them is recorded
+as a known folder plus a relative path (see below). Probing `queryPath()`/
 `requiresLauncher()` is used only to harvest store-id lookups
 (`GameStoreHelper.findByAppId`, `steam.findByAppId`) as evidence. Everything
 opaque is recorded in the manifest's `bespoke` list, never translated.
@@ -39,22 +43,27 @@ ships only as a `registerGameStub` placeholder: Nexus Mods' GPL-3
 TypeScript, transpiled by `build-community.js` with the pinned
 `typescript@4.9.5`) replaces the vortex-games stub
 (`replaces_vortex_games_stub`) — for **86** manifests. The adapter then
-produces a validated generic custom definition for **62** games. The other
-24 are flagged, not guessed:
+produces a validated generic custom definition for **74** games. The other
+12 are flagged, not guessed:
 
-- **16 games — `query_mod_path_bespoke`**: `queryModPath()` points at a
-  Documents/app-data folder outside the game dir (Baldur's Gate 3, TESO,
-  Dragon Age 1/2, the Sims 3/4, Factorio, Grimrock, …). A standard/root
-  deploy cannot express that; these need a bespoke handler decision.
-- **9 games — `stub_only_no_executable`**: upstream ships only a
-  `registerGameStub` placeholder (Cyberpunk 2077, Starfield, Palworld,
+- **3 games — `query_mod_path_bespoke`**: `queryModPath()` is outside the
+  game dir and not one known folder: Factorio (Linux `~/.factorio/mods` vs
+  Windows `AppData/Factorio/mods`, picked by `process.platform`), Galactic
+  Civilizations III (`My Games/GC3Crusade` or `My Games/GalCiv3`, picked by
+  `statSync`), Microsoft Flight Simulator (reads `process.env.LOCALAPPDATA`
+  and probes candidate folders; the probe fails under the shim).
+- **1 game — `query_mod_path_whole_user_folder`**: Neverwinter Nights 2's
+  `queryModPath()` is `Documents/Neverwinter Nights 2`, its whole user-data
+  folder (saves, settings), so the adapter refuses it (see below).
+- **8 games — `stub_only_no_executable`**: upstream ships only a
+  `registerGameStub` placeholder (Cyberpunk 2077, Starfield,
   DMC5, Mount & Blade II, RE2/RE3 Remake, Subnautica ×2). No executable is
   registered anywhere in that repo, so there is nothing honest to adapt.
 
 Bespoke kinds across all manifests (entries / games): `query_path` 74/74,
 `setup` 58/58, `installer` 36/36, `mod_type_test` 31/19, `supported_tools`
 23/23, `requires_launcher` 21/21, `mod_type_path` 19/14, `get_game_version`
-19/19, `query_mod_path` 16/16, `load_order` 10/10, `required_extensions`
+19/19, `query_mod_path` 3/3, `load_order` 10/10, `required_extensions`
 9/9, `executable` 9/9 (the stubs), `platform_gate` 1/1 (MSFS registers only
 on win32; the shim fakes the platform for that one load and flags it).
 
@@ -73,6 +82,46 @@ classic (Steam 22330). Amethyst already ships a native Oblivion Remastered
 handler, so Remastered needs no manifest; the GPD steps below use the native
 handler for it and the classic-`oblivion` manifest only as an adapter sanity
 check.
+
+## Mod folders outside the game dir (Documents / AppData)
+
+When the probed `queryModPath()` lands in the fake user profile, the shim
+records `"query_mod_path": {"status": "known_folder", "base": <kind>,
+"value": <relative path>}` instead of `bespoke`. Kinds: `documents`,
+`appdata` (`AppData/Roaming`), `localappdata` (`AppData/Local`), `home`
+(the profile root). Path arithmetic stays provable: Prison Architect's
+`path.resolve(getPath('appData'), '..', 'Local', …)` records as
+`localappdata`. It is recorded only when all four probe scenarios
+(linux/win32 × nothing/everything exists) agree; otherwise, or when the path
+leaves the profile or uses another folder (`userData`, `temp`, env vars), it
+stays `bespoke` with the observed results in the detail.
+
+The adapter maps the kind 1:1 onto the custom-definition field
+`mod_data_base` (with `deploy_type standard`, `mod_data_path` = the relative
+path). The Custom handler resolves it inside the game's Proton/Wine prefix
+(`<pfx>/drive_c/users/steamuser/Documents|AppData/Roaming|AppData/Local`,
+the same `Utils.wine.prefix.WINE_USER_FOLDERS` table The Sims handlers
+use) and deploys/restores there with the usual `<folder>_Core` backup. A
+game with no prefix configured fails with a readable error instead of
+touching the host's home; these games do not use the profile VFS.
+
+A known-folder path with a single component (`documents/<Game>`) is the
+game's whole user-data folder, not a dedicated mods folder: deploy would
+move it to `<Game>_Core` and restore would sweep saves written while
+deployed out to the overwrite folder. The adapter refuses it as
+`query_mod_path_whole_user_folder` (Neverwinter Nights 2). This is an
+adapter rule only; `validate_definition` still accepts a hand-written
+single-folder `mod_data_path`, because a user can know that folder is a
+dedicated mods folder where the adapter cannot.
+
+Fixed this way (definition validates): Divinity: Original Sin 2,
+Dragon Age 2, TESO, Torchlight II, BattleTech, Prison Architect, Surviving
+Mars, Legend of Grimrock (and Baldur's Gate 3, Dragon Age: Origins, The
+Sims 3/4, which also have native handlers).
+Native-Linux builds (Torchlight II, Grimrock, Prison Architect) keep their
+mods outside any prefix; the definition follows the extension's Windows
+path, so run those games through Proton or the deploy reports the missing
+prefix.
 
 ## Bloodlines worked example (proven by the selftest)
 

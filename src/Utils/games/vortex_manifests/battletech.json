@@ -33,8 +33,9 @@
       "BattleTechLauncher.exe"
     ],
     "query_mod_path": {
-      "value": null,
-      "status": "bespoke"
+      "value": "My Games/BattleTech/mods",
+      "status": "known_folder",
+      "base": "documents"
     },
     "steam_app_ids": [
       "637090"
@@ -72,10 +73,6 @@
   ],
   "registrations": {},
   "bespoke": [
-    {
-      "kind": "query_mod_path",
-      "detail": "queryModPath() returned /__ELECTRON__/documents/My Games/BattleTech/mods (outside the game folder, e.g. a Documents path); not a deploy-relative path"
-    },
     {
       "kind": "query_path",
       "detail": "game discovery callback (store lookups harvested, logic not translated)"

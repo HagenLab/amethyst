@@ -32,8 +32,9 @@
       "Packs/Cubemaps.hpk"
     ],
     "query_mod_path": {
-      "value": null,
-      "status": "bespoke"
+      "value": "Surviving Mars/mods",
+      "status": "known_folder",
+      "base": "appdata"
     },
     "steam_app_ids": [
       "464920"
@@ -83,10 +84,6 @@
   ],
   "registrations": {},
   "bespoke": [
-    {
-      "kind": "query_mod_path",
-      "detail": "queryModPath() returned /__ELECTRON__/appData/Surviving Mars/mods (outside the game folder, e.g. a Documents path); not a deploy-relative path"
-    },
     {
       "kind": "query_path",
       "detail": "game discovery callback (store lookups harvested, logic not translated)"

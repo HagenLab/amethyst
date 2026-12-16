@@ -46,6 +46,7 @@ from Utils.processes import game as game_process
 from Utils.processes import report as launch_report
 from Utils.executables import logs as launch_logs
 from Utils.wine.protontricks import strip_appimage_env
+from Utils.wine.prefix import WINE_USER_FOLDERS
 from Utils.processes.sleep import inhibit_sleep
 from Utils.environment.xdg import spawn_watched
 from amethyst_plugins.launch import launch_hook
@@ -2137,7 +2138,7 @@ def link_mygames(game, pfx: Path, log_fn=_noop_log) -> None:
         log_fn(f"My Games link failed: {exc}")
 
 
-_DOCUMENTS_REL = Path("drive_c/users/steamuser/Documents")
+_DOCUMENTS_REL = Path(WINE_USER_FOLDERS["documents"])
 
 
 def link_game_documents(game, pfx: Path, subpath, log_fn=_noop_log) -> None:

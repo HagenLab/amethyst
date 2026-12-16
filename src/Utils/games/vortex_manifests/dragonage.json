@@ -32,8 +32,9 @@
       "bin_ship/daorigins.exe"
     ],
     "query_mod_path": {
-      "value": null,
-      "status": "bespoke"
+      "value": "BioWare/Dragon Age/packages/core/override",
+      "status": "known_folder",
+      "base": "documents"
     },
     "steam_app_ids": [
       "17450"
@@ -79,10 +80,6 @@
     "registerMerge": 1
   },
   "bespoke": [
-    {
-      "kind": "query_mod_path",
-      "detail": "queryModPath() returned /__ELECTRON__/documents/BioWare/Dragon Age/packages/core/override (outside the game folder, e.g. a Documents path); not a deploy-relative path"
-    },
     {
       "kind": "query_path",
       "detail": "game discovery callback (store lookups harvested, logic not translated)"

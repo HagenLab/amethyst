@@ -32,8 +32,9 @@
       "Bethesda.net_Launcher.exe"
     ],
     "query_mod_path": {
-      "value": null,
-      "status": "bespoke"
+      "value": "Elder Scrolls Online/live/Addons",
+      "status": "known_folder",
+      "base": "documents"
     },
     "steam_app_ids": [
       "306130"
@@ -77,10 +78,6 @@
   ],
   "registrations": {},
   "bespoke": [
-    {
-      "kind": "query_mod_path",
-      "detail": "queryModPath() returned /__ELECTRON__/documents/Elder Scrolls Online/live/Addons (outside the game folder, e.g. a Documents path); not a deploy-relative path"
-    },
     {
       "kind": "query_path",
       "detail": "game discovery callback (store lookups harvested, logic not translated)"

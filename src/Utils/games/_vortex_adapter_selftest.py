@@ -398,12 +398,290 @@ class VortexAdapterSelfTest(unittest.TestCase):
             definition_for_game("starfield")
         self.assertEqual(ctx.exception.reason, "stub_only_no_executable")
 
-    def test_documents_mod_path_is_bespoke_not_guessed(self):
-        # BG3 installs mods under Documents, outside the game folder; a
-        # generic standard/root definition cannot express that.
+    # --- queryModPath outside the game folder (known Windows user folders) --
+
+    # Every game fixed by the known-folder rule, with what its pinned
+    # extension's queryModPath() builds (shim-recorded, not hand-written).
+    KNOWN_FOLDER_GAMES = {
+        "divinityoriginalsin2": ("documents", "Larian Studios/Divinity Original Sin 2/Mods"),
+        "dragonage2": ("documents", "BioWare/Dragon Age 2/packages/core/override"),
+        "teso": ("documents", "Elder Scrolls Online/live/Addons"),
+        "torchlight2": ("documents", "My Games/runic games/torchlight 2/mods"),
+        "battletech": ("documents", "My Games/BattleTech/mods"),
+        # path.resolve(getPath('appData'), '..', 'Local', ...) -> AppData/Local
+        "prisonarchitect": ("localappdata", "Introversion/Prison Architect/mods"),
+        "survivingmars": ("appdata", "Surviving Mars/mods"),
+        "grimrock": ("documents", "Almost Human/Legend of Grimrock/Dungeons"),
+    }
+    # Recorded as a known folder by the shim, but refused by the adapter.
+    WHOLE_USER_FOLDER_GAMES = {
+        "neverwinter2": ("documents", "Neverwinter Nights 2"),
+    }
+
+    def test_known_folder_recorded_by_shim(self):
+        # Rule: shim records folder kind + relative remainder, not bespoke.
+        for game_id, (base, rel) in {**self.KNOWN_FOLDER_GAMES,
+                                     **self.WHOLE_USER_FOLDER_GAMES}.items():
+            with self.subTest(game_id=game_id):
+                manifest = load_manifest(game_id)
+                qmp = manifest["game"]["query_mod_path"]
+                self.assertEqual(qmp, {"value": rel, "status": "known_folder", "base": base})
+                self.assertNotIn("query_mod_path", {b["kind"] for b in manifest["bespoke"]})
+
+    def test_known_folder_maps_to_mod_data_base(self):
+        # Rule: adapter maps the recorded kind 1:1 onto mod_data_base.
+        for game_id, (base, rel) in self.KNOWN_FOLDER_GAMES.items():
+            with self.subTest(game_id=game_id):
+                result = definition_for_game(game_id)
+                defn = result["definition"]
+                self.assertEqual(defn["deploy_type"], "standard")
+                self.assertEqual(defn["mod_data_base"], base)
+                self.assertEqual(defn["mod_data_path"], rel)
+                self.assertIn(f"mod_data_in_prefix:{base}/{rel} (deploys inside the game's "
+                              "Proton/Wine prefix; a prefix must be configured)",
+                              result["warnings"])
+        dos2 = definition_for_game("divinityoriginalsin2")["definition"]
+        self.assertEqual(dos2["exe_name"], "bin/SupportTool.exe")
+        self.assertEqual(dos2["steam_id"], "435150")
+        da2 = definition_for_game("dragonage2")["definition"]
+        self.assertEqual(da2["exe_name"], "bin_ship/dragonage2.exe")
+
+    def test_whole_user_folder_is_refused(self):
+        # Rule: a known-folder mod path with a single component is the
+        # game's whole user-data folder (saves, settings); deploy/restore
+        # would move it aside and sweep new saves out, so it is refused.
         with self.assertRaises(VortexAdapterError) as ctx:
-            definition_for_game("baldursgate3")
+            definition_for_game("neverwinter2")
+        self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
+        self.assertIn("documents/Neverwinter Nights 2", ctx.exception.detail)
+        self.assertIn("saves", ctx.exception.detail)
+        for base in ("documents", "appdata", "localappdata", "home"):
+            with self.subTest(base=base):
+                with self.assertRaises(VortexAdapterError) as ctx:
+                    manifest_to_definition(self._known_folder_manifest(base, "Some Game"))
+                self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
+                with self.assertRaises(VortexAdapterError) as ctx:
+                    manifest_to_definition(self._known_folder_manifest(base, "./Some Game/"))
+                self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
+                defn = manifest_to_definition(self._known_folder_manifest(base, "Some Game/mods"))
+                self.assertEqual(defn["definition"]["mod_data_path"], "Some Game/mods")
+        # Trailing whitespace is stripped by validate_definition; the count
+        # must see the stored path ("Some Game/ " -> "Some Game").
+        with self.assertRaises(VortexAdapterError) as ctx:
+            manifest_to_definition(self._known_folder_manifest("documents", "Some Game/ "))
+        self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
+        # Every fixed game deploys into a dedicated subfolder.
+        for game_id, (_base, rel) in self.KNOWN_FOLDER_GAMES.items():
+            self.assertGreater(len(rel.split("/")), 1, game_id)
+
+    def test_platform_dependent_mod_path_stays_bespoke(self):
+        # Rule: Factorio's queryModPath() is ~/.factorio/mods on Linux and
+        # AppData/Factorio/mods on Windows - not one folder, not guessed.
+        with self.assertRaises(VortexAdapterError) as ctx:
+            definition_for_game("factorio")
         self.assertEqual(ctx.exception.reason, "query_mod_path_bespoke")
+        self.assertIn("home:.factorio/mods | appdata:Factorio/mods", ctx.exception.detail)
+
+    def test_fs_dependent_mod_path_stays_bespoke(self):
+        # Rule: GalCiv3 picks GC3Crusade or GalCiv3 by statSync - not guessed.
+        with self.assertRaises(VortexAdapterError) as ctx:
+            definition_for_game("galacticcivilizations3")
+        self.assertEqual(ctx.exception.reason, "query_mod_path_bespoke")
+        self.assertIn("documents:My Games/GalCiv3 | documents:My Games/GC3Crusade",
+                      ctx.exception.detail)
+
+    def test_opaque_mod_path_stays_bespoke_with_reason(self):
+        # Rule: MSFS reads process.env.LOCALAPPDATA and probes candidates;
+        # the probe error is carried into the adapter's failure detail.
+        with self.assertRaises(VortexAdapterError) as ctx:
+            definition_for_game("microsoftflightsimulator")
+        self.assertEqual(ctx.exception.reason, "query_mod_path_bespoke")
+        self.assertIn('"path" argument must be of type string', ctx.exception.detail)
+
+    def _known_folder_manifest(self, base, value):
+        manifest = json.loads(json.dumps(load_manifest("dragonage2")))
+        manifest["game"]["query_mod_path"] = {"value": value, "status": "known_folder", "base": base}
+        return manifest
+
+    def test_known_folder_unsafe_values_rejected(self):
+        # Rule: a bare user folder, '..', absolute paths and unknown kinds
+        # never become a definition.
+        for base, value in (("documents", ""), ("documents", "."), ("appdata", "../x"),
+                            ("documents", "/etc"), ("desktop", "Mods"), (None, "Mods")):
+            with self.subTest(base=base, value=value):
+                with self.assertRaises(VortexAdapterError) as ctx:
+                    manifest_to_definition(self._known_folder_manifest(base, value))
+                self.assertEqual(ctx.exception.reason, "query_mod_path_bespoke")
+
+    def test_mod_data_base_definition_validation(self):
+        from Utils.games.custom_definitions import definition_schema, validate_definition
+        base = {"name": "Prefix Game", "exe_name": "game.exe", "deploy_type": "standard",
+                "mod_data_path": "My Games/Prefix Game/mods"}
+        for kind in ("game", "documents", "appdata", "localappdata", "home"):
+            with self.subTest(kind=kind):
+                self.assertEqual(validate_definition({**base, "mod_data_base": kind})["mod_data_base"], kind)
+        self.assertNotIn("mod_data_base", validate_definition(base))
+        self.assertEqual(validate_definition({**base, "mod_data_base": ""})["mod_data_base"], "game")
+        bad = (
+            {**base, "mod_data_base": "desktop"},
+            {**base, "mod_data_base": "documents", "mod_data_path": "/home/user/mods"},
+            {**base, "mod_data_base": "documents", "mod_data_path": "../outside"},
+            {**base, "mod_data_base": "documents", "mod_data_path": "C:/Users/x"},
+            {**base, "mod_data_base": "documents", "mod_data_path": ""},
+            {**base, "mod_data_base": "documents", "mod_data_path": "./"},
+            {**base, "mod_data_base": "documents", "deploy_type": "root"},
+            {**base, "mod_data_base": "appdata", "deploy_type": "ue5"},
+        )
+        for defn in bad:
+            with self.subTest(defn=defn):
+                with self.assertRaises(ValueError):
+                    validate_definition(defn)
+        try:
+            import jsonschema
+        except ImportError:
+            return
+        validator = jsonschema.Draft202012Validator(definition_schema())
+        validator.validate({**base, "mod_data_base": "documents"})
+        with self.assertRaises(jsonschema.ValidationError):
+            validator.validate({**base, "mod_data_base": "desktop"})
+
+    def _prefix_game(self, game_id="divinityoriginalsin2"):
+        from Games.Custom.custom_game import make_custom_game
+        from Utils.games.custom_definitions import validate_definition
+        defn = validate_definition(definition_for_game(game_id)["definition"])
+        return make_custom_game(defn)
+
+    def test_mod_data_base_resolves_inside_fake_prefix(self):
+        from Utils.wine.prefix import WINE_USER_FOLDERS
+        game = self._prefix_game()
+        self.assertFalse(game.supports_profile_vfs)
+        self.assertIsNone(game.runtime_snapshot_exclude_dirs())
+        with tempfile.TemporaryDirectory() as tmp:
+            pfx = Path(tmp) / "compatdata" / "435150" / "pfx"
+            (pfx / "drive_c").mkdir(parents=True)
+            game._game_path = Path(tmp) / "game"
+            game._prefix_path = pfx
+            want = pfx / "drive_c/users/steamuser/Documents/Larian Studios/Divinity Original Sin 2/Mods"
+            self.assertEqual(game.get_mod_data_path(), want)
+            # A hand-typed compatdata/<id> parent resolves to the same pfx/.
+            game._prefix_path = pfx.parent
+            self.assertEqual(game.get_mod_data_path(), want)
+            self.assertIn(("Proton prefix", pfx.parent), game.get_hardlink_deploy_targets())
+            for kind, sub in (("appdata", "AppData/Roaming"), ("localappdata", "AppData/Local"),
+                              ("home", "")):
+                game._defn = {**game._defn, "mod_data_base": kind}
+                self.assertEqual(game.get_mod_data_path(),
+                                 (pfx / "drive_c/users/steamuser" / sub
+                                  / "Larian Studios/Divinity Original Sin 2/Mods"))
+        # The Sims (native handler) resolves Documents from the same table.
+        self.assertEqual(WINE_USER_FOLDERS["documents"], "drive_c/users/steamuser/Documents")
+
+    def test_mod_data_base_without_prefix_fails_readably(self):
+        game = self._prefix_game("dragonage2")
+        with tempfile.TemporaryDirectory() as tmp:
+            game._game_path = Path(tmp) / "game"
+            game._game_path.mkdir()
+            game._prefix_path = None
+            self.assertIsNone(game.get_mod_data_path())
+            for action, call in (("deploy", game.deploy), ("restore", game.restore)):
+                with self.subTest(action=action):
+                    with self.assertRaises(RuntimeError) as ctx:
+                        call()
+                    msg = str(ctx.exception)
+                    self.assertIn(f"Cannot {action} Dragon Age 2", msg)
+                    self.assertIn("documents/BioWare/Dragon Age 2/packages/core/override", msg)
+                    self.assertIn("no prefix is configured", msg)
+            # Nothing was created in the game folder (or anywhere else here).
+            self.assertEqual(list(Path(tmp).rglob("*")), [game._game_path])
+
+    def test_file_loaded_dot_only_prefix_path_never_resolves(self):
+        # Definitions read from disk bypass validate_definition: "." or ""
+        # under a user folder must not resolve to Documents itself.
+        from Games.Custom.custom_game import make_custom_game
+        with tempfile.TemporaryDirectory() as tmp:
+            pfx = Path(tmp) / "pfx"
+            (pfx / "drive_c").mkdir(parents=True)
+            for rel in (".", "./", "", "../x", "/abs"):
+                with self.subTest(rel=rel):
+                    game = make_custom_game({"name": "Dot Game", "exe_name": "g.exe",
+                                             "mod_data_base": "documents",
+                                             "mod_data_path": rel})
+                    game._game_path = Path(tmp) / "game"
+                    game._prefix_path = pfx
+                    self.assertIsNone(game.get_mod_data_path())
+                    with self.assertRaises(RuntimeError) as ctx:
+                        game.deploy()
+                    self.assertIn("must name a folder inside documents", str(ctx.exception))
+            game = make_custom_game({"name": "Dot Game", "exe_name": "g.exe",
+                                     "mod_data_base": "documents", "mod_data_path": "./Mods/"})
+            game._prefix_path = pfx
+            self.assertEqual(game.get_mod_data_path(),
+                             pfx / "drive_c/users/steamuser/Documents/Mods")
+
+    def test_catalog_projection_through_symlinked_prefix(self):
+        # custom: targets are catalogued resolved; restore passes the
+        # prefix path, which may reach the same folder through a symlink.
+        import os
+        from types import SimpleNamespace
+        from Utils.filegraph.deploy import entry_relative_to
+        with tempfile.TemporaryDirectory() as tmp:
+            real = Path(tmp) / "real" / "Documents" / "Mods"
+            real.mkdir(parents=True)
+            link = Path(tmp) / "link"
+            os.symlink(Path(tmp) / "real", link)
+            entry = SimpleNamespace(target="custom:" + str(real.resolve()),
+                                    destination="pak/a.pak")
+            self.assertEqual(entry_relative_to(None, entry, link / "Documents" / "Mods", {}),
+                             "pak/a.pak")
+            self.assertEqual(entry_relative_to(None, entry, real, {}), "pak/a.pak")
+            # Path boundary kept: a sibling folder never matches.
+            sibling = Path(tmp) / "real" / "Documents" / "Mo"
+            self.assertIsNone(entry_relative_to(None, entry, sibling, {}))
+
+    def test_mod_data_base_deploy_and_restore_target_prefix_folder(self):
+        # Deploy/restore run the standard Core-backup path (as The Sims do)
+        # on the prefix folder, never on the game folder.
+        from unittest import mock
+        import Games.Custom.custom_game as cg
+        game = self._prefix_game("dragonage2")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game._game_path = root / "game"
+            game._game_path.mkdir()
+            pfx = root / "pfx"
+            (pfx / "drive_c").mkdir(parents=True)
+            game._prefix_path = pfx
+            target = pfx / "drive_c/users/steamuser/Documents/BioWare/Dragon Age 2/packages/core/override"
+            seen = {}
+
+            def fake_deploy_filemap(filemap, data_dir, staging, **kw):
+                seen["deploy"] = data_dir
+                seen["core"] = kw.get("core_dir")
+                return 0, set()
+
+            def fake_restore_data_core(data_dir, **kw):
+                seen["restore"] = data_dir
+                return 0
+
+            with mock.patch("Utils.filegraph.deploy.input_ready", return_value=True), \
+                    mock.patch.object(cg, "deploy_filemap", side_effect=fake_deploy_filemap), \
+                    mock.patch.object(cg, "deploy_core", return_value=0), \
+                    mock.patch.object(cg, "move_to_core"), \
+                    mock.patch.object(cg, "restore_custom_rules"), \
+                    mock.patch.object(cg, "cleanup_custom_deploy_dirs"), \
+                    mock.patch("Utils.vfs.has_deployment_state", return_value=False), \
+                    mock.patch.object(cg, "restore_data_core", side_effect=fake_restore_data_core), \
+                    mock.patch.object(type(game), "get_profile_root", return_value=root / "profiles"), \
+                    mock.patch.object(type(game), "get_effective_filemap_path", return_value=root / "filemap.txt"), \
+                    mock.patch.object(type(game), "get_effective_mod_staging_path", return_value=root / "mods"), \
+                    mock.patch.object(type(game), "get_effective_overwrite_path", return_value=root / "overwrite"):
+                game.deploy()
+                game.restore()
+            self.assertEqual(seen["deploy"], target)
+            self.assertEqual(seen["core"], target.parent / "override_Core")
+            self.assertEqual(seen["restore"], target)
+            self.assertTrue(target.is_dir())
+            self.assertEqual(list(game._game_path.iterdir()), [])
 
     def test_oblivion_classic_definition(self):
         defn = definition_for_game("oblivion")["definition"]
@@ -502,12 +780,19 @@ class VortexAdapterSelfTest(unittest.TestCase):
         report = collect_coverage()
         counts = report["counts"]
         self.assertEqual(report["total"], 86)
-        self.assertEqual(counts["pass"], 59)
+        # 16 -> 3 query_mod_path_bespoke + 1 whole-user-folder refusal:
+        # known_folder fixed the 8 games in KNOWN_FOLDER_GAMES plus the 4
+        # with native handlers (baldursgate3, dragonage, thesims3,
+        # thesims4); neverwinter2 is refused (whole Documents/NWN2 folder);
+        # factorio, galacticcivilizations3 and microsoftflightsimulator
+        # stay bespoke.
+        self.assertEqual(counts["pass"], 71)
         self.assertEqual(counts["pass_with_bespoke_handler"], 3)
-        self.assertEqual(counts["passing_total"], 62)
-        self.assertEqual(counts["fail"], 24)
+        self.assertEqual(counts["passing_total"], 74)
+        self.assertEqual(counts["fail"], 12)
         self.assertEqual(counts["fail_by_reason"], {
-            "query_mod_path_bespoke": 16,
+            "query_mod_path_bespoke": 3,
+            "query_mod_path_whole_user_folder": 1,
             "stub_only_no_executable": 8,
         })
 
@@ -517,7 +802,9 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(by_id["deusex"]["result"], "pass-with-bespoke-handler")
         self.assertEqual(by_id["palworld"]["result"], "pass-with-bespoke-handler")
         self.assertNotIn("installer", by_id["deusex"]["bespoke_kinds_unhandled"])
-        self.assertEqual(by_id["baldursgate3"]["failure_reason"], "query_mod_path_bespoke")
+        self.assertEqual(by_id["factorio"]["failure_reason"], "query_mod_path_bespoke")
+        self.assertEqual(by_id["divinityoriginalsin2"]["result"], "pass")
+        self.assertEqual(by_id["dragonage2"]["result"], "pass")
         self.assertEqual(by_id["starfield"]["failure_reason"], "stub_only_no_executable")
 
         try:
@@ -533,6 +820,9 @@ class VortexAdapterSelfTest(unittest.TestCase):
         md = format_markdown(report)
         self.assertIn("### All manifests (86)", md)
         self.assertIn("Bespoke Documents / non-game-folder group", md)
+        self.assertIn("`query_mod_path_whole_user_folder`", md)
+        self.assertEqual(by_id["neverwinter2"]["failure_reason"], "query_mod_path_whole_user_folder")
+        self.assertIn("whole user-data folder", by_id["neverwinter2"]["failure_detail"])
         for row in report["rows"]:
             self.assertIn(f"`{row['game_id']}`", md)
 
@@ -599,12 +889,17 @@ class VortexAdapterSelfTest(unittest.TestCase):
         for game_id, handler_id in (
             ("residentevil22019", "resident_evil_2"),
             ("residentevil32020", "resident_evil_3"),
-            ("dragonage", "dragon_age_origins"),
         ):
             self.assertEqual(by_id[game_id]["result"], NATIVE_RESULT)
             self.assertEqual(by_id[game_id]["native_match"], "nexus_domain")
             self.assertEqual([h["handler_id"] for h in by_id[game_id]["native_handlers"]], [handler_id])
             self.assertTrue(by_id[game_id]["failure_reason"])
+        # Dragon Age: Origins now also adapts (Documents known folder), so it
+        # is an adapter pass that still records its native-handler match.
+        dao = by_id["dragonage"]
+        self.assertEqual(dao["result"], "pass")
+        self.assertEqual(dao["native_match"], "nexus_domain")
+        self.assertEqual([h["handler_id"] for h in dao["native_handlers"]], ["dragon_age_origins"])
         self.assertEqual(by_id["dragonage2"]["native_handlers"], [])
         # Adapter passes are never relabelled; the three totals partition all rows.
         self.assertEqual(by_id["vampirebloodlines"]["result"], "pass-with-bespoke-handler")
