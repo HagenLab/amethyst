@@ -633,20 +633,25 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         return {}
 
     def _mod_folder_subdirs(self, profile_dir: Path, entries=None,
-                            raw_mods=None, exclude=None,
+                            raw_mods=None, deploy_mods=None, exclude=None,
                             log_fn=None) -> dict[str, str]:
         if not self.mod_folder_per_mod:
             return {}
         if entries is None:
             entries = read_modlist(profile_dir / "modlist.txt")
-        if raw_mods is None:
+        if raw_mods is None or deploy_mods is None:
             sep_deploy = load_separator_deploy_paths(profile_dir)
-            raw_mods = expand_separator_raw_deploy(sep_deploy, entries) if sep_deploy else ()
+            if raw_mods is None:
+                raw_mods = expand_separator_raw_deploy(sep_deploy, entries) if sep_deploy else ()
+            if deploy_mods is None:
+                deploy_mods = expand_separator_deploy_paths(sep_deploy, entries) if sep_deploy else ()
         from Utils.games.custom_definitions import (
             filter_per_mod_subdirs, per_mod_folder_subdirs,
         )
         subdirs = per_mod_folder_subdirs(entries, log_fn=log_fn)
         for mod_name in raw_mods or ():
+            subdirs.pop(mod_name, None)
+        for mod_name in deploy_mods or ():
             subdirs.pop(mod_name, None)
         if not subdirs:
             return {}
@@ -871,6 +876,7 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
 
         per_mod_subdirs = self._mod_folder_subdirs(
             profile_dir, entries, raw_mods=per_mod_raw or (),
+            deploy_mods=per_mod_deploy or (),
             exclude=custom_exclude, log_fn=_log) or None
 
         _log(f"{'Step 3' if custom_rules else 'Step 2'}: Transferring mod files into {data_dir.name}/ ({mode.name}) ...")
@@ -999,6 +1005,7 @@ class RootCustomGame(StandardCustomGame):
         _sep_deploy = load_separator_deploy_paths(profile_dir)
         entries = read_modlist(profile_dir / "modlist.txt")
         _sep_entries = entries if _sep_deploy else []
+        per_mod_deploy = expand_separator_deploy_paths(_sep_deploy, _sep_entries) or None
         per_mod_modes = expand_separator_link_modes(_sep_deploy, _sep_entries) or None
         per_mod_raw = expand_separator_raw_deploy(_sep_deploy, _sep_entries) or None
 
@@ -1022,6 +1029,7 @@ class RootCustomGame(StandardCustomGame):
 
         per_mod_subdirs = self._mod_folder_subdirs(
             profile_dir, entries, raw_mods=per_mod_raw or (),
+            deploy_mods=per_mod_deploy or (),
             exclude=custom_exclude, log_fn=_log) or None
 
         _log(f"Transferring mod files into game root ({mode.name}) ...")
@@ -1269,10 +1277,6 @@ class Ue5CustomGame(UE5Game):
     @property
     def restore_before_deploy(self) -> bool:
         return bool(self._defn.get("restore_before_deploy", True))
-
-    @property
-    def mod_folder_per_mod(self) -> bool:
-        return bool(self._defn.get("mod_folder_per_mod", False))
 
     @property
     def vortex_mod_types(self) -> dict:

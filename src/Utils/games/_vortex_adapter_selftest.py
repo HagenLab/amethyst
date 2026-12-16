@@ -1453,6 +1453,11 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertFalse(validate_definition({**base, "mod_folder_per_mod": False})["mod_folder_per_mod"])
         with self.assertRaises(ValueError):
             validate_definition({**base, "mod_folder_per_mod": "yes"})
+        with self.assertRaises(ValueError):
+            validate_definition({**base, "deploy_type": "ue5", "mod_folder_per_mod": True})
+        self.assertFalse(
+            validate_definition({**base, "deploy_type": "ue5", "mod_folder_per_mod": False})["mod_folder_per_mod"]
+        )
 
     def _adapter_routes_for_mods(self, defn, mod_files, modlist_text, custom_deploy=None):
         from Games.Custom.custom_game import make_custom_game
@@ -1580,6 +1585,47 @@ class VortexAdapterSelfTest(unittest.TestCase):
             "RawMod",
             adapter.game._mod_folder_subdirs(adapter.profile_dir),
         )
+        self.assertNotIn(
+            "CustomMod",
+            adapter.game._mod_folder_subdirs(adapter.profile_dir),
+        )
+
+        # Bare file matching the mod name ("PackA" inside mod "PackA") needs a
+        # directory boundary before skipping the prefix, and toggle refresh
+        # updates _per_mod_subdirs even with refresh_rules=False.
+        bare_adapter, bare_routes = self._adapter_routes_for_mods(
+            sr_defn,
+            {"PackA": ["PackA", "sub/file.txt"]},
+            "+PackA\n",
+        )
+        self.assertEqual(
+            bare_routes["PackA"]["packa"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/PackA/PackA"],
+        )
+        self.assertEqual(
+            bare_routes["PackA"]["sub/file.txt"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/PackA/sub/file.txt"],
+        )
+        with tempfile.TemporaryDirectory() as toggle_tmp:
+            from Games.Custom.custom_game import make_custom_game
+            from Utils.filegraph.adapter import GameCandidateAdapter
+            troot = Path(toggle_tmp)
+            tgame_dir = troot / "game"
+            tprofile = troot / "profiles" / "profiles" / "default"
+            tstaging = troot / "profiles" / "mods"
+            for d in (tgame_dir, tprofile, tstaging):
+                d.mkdir(parents=True)
+            (tgame_dir / sr_defn["exe_name"]).write_text("exe", encoding="utf-8")
+            (tprofile / "modlist.txt").write_text("-PackA\n", encoding="utf-8")
+            tgame = make_custom_game(sr_defn)
+            tgame._game_path = tgame_dir
+            tadapter = GameCandidateAdapter(tgame, tprofile, staging_dir=tstaging)
+            self.assertNotIn("PackA", tadapter._per_mod_subdirs)
+            v_disabled = tadapter.variant_key("PackA")
+            (tprofile / "modlist.txt").write_text("+PackA\n", encoding="utf-8")
+            tadapter.prepare_profile_rules(refresh_rules=False)
+            self.assertEqual(tadapter._per_mod_subdirs.get("PackA"), "PackA")
+            self.assertNotEqual(tadapter.variant_key("PackA"), v_disabled)
 
         # Default (merge_mods: true) keeps flat mod_data_path deployment.
         flat_defn = manifest_to_definition(
@@ -1599,7 +1645,8 @@ class VortexAdapterSelfTest(unittest.TestCase):
             ["Shadowrun_Data/StreamingAssets/ContentPacks/project.cpack.bytes"],
         )
 
-    def _run_deploy_and_restore_cycle(self, defn, mod_files, modlist_text, vanilla_files):
+    def _run_deploy_and_restore_cycle(self, defn, mod_files, modlist_text, vanilla_files,
+                                      custom_deploy=None):
         import os
         from types import SimpleNamespace
         from unittest import mock
@@ -1621,6 +1668,16 @@ class VortexAdapterSelfTest(unittest.TestCase):
             (game_dir / defn["exe_name"]).write_text("exe", encoding="utf-8")
             (profile_root / "filemap.txt").write_text("", encoding="utf-8")
             (profile_dir / "modlist.txt").write_text(modlist_text, encoding="utf-8")
+            if custom_deploy:
+                from Utils.profiles.state import write_separator_deploy_paths
+                resolved_custom = {
+                    sep: (
+                        {**spec, "path": str((game_dir / spec["path"]).resolve())}
+                        if spec.get("path") else dict(spec)
+                    )
+                    for sep, spec in custom_deploy.items()
+                }
+                write_separator_deploy_paths(profile_dir, resolved_custom)
 
             for rel, content in vanilla_files.items():
                 vp = game_dir / rel
@@ -1779,19 +1836,23 @@ class VortexAdapterSelfTest(unittest.TestCase):
             mod_files={
                 "ModA": {"mod.txt": "modA-v1"},
                 "ModB": {"ModB/mod.txt": "modB-v1"},
+                "Loader": {"winmm.dll": "loader"},
             },
-            modlist_text="+ModA\n+ModB\n",
+            modlist_text="+ModA\n+ModB\n-RootSep_separator\n+Loader\n",
             vanilla_files={},
+            custom_deploy={"RootSep_separator": {"path": "."}},
         )
         self.assertEqual(after_deploy, {
             "Game.exe": "exe",
             "ModA/mod.txt": "modA-v1",
             "ModB/mod.txt": "modB-v1",
+            "winmm.dll": "loader",
         })
         self.assertEqual(after_redeploy, {
             "Game.exe": "exe",
             "ModA/mod.txt": "updated",
             "ModB/mod.txt": "modB-v1",
+            "winmm.dll": "loader",
         })
         self.assertEqual(after_restore, {
             "Game.exe": "exe",

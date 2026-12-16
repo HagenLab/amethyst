@@ -193,6 +193,8 @@ def validate_definition(value):
     for key in BOOL_FIELDS:
         if key in result and type(result[key]) is not bool:
             raise ValueError(f"{key} must be a boolean.")
+    if result.get("mod_folder_per_mod") and result.get("deploy_type", "standard") == "ue5":
+        raise ValueError("mod_folder_per_mod is not supported with deploy_type ue5.")
     for key in LIST_FIELDS:
         if key not in result:
             continue

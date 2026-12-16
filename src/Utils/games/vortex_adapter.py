@@ -321,7 +321,7 @@ def manifest_to_definition(manifest: dict) -> dict:
     else:
         definition["deploy_type"] = "standard"
         definition["mod_data_path"] = mod_path
-    if game.get("merge_mods") is False:
+    if game.get("merge_mods") is False and definition.get("deploy_type") != "ue5":
         # Vortex mergeMods=false: each mod gets its own destination folder
         # named after the staged mod (Vortex's versionless mod id).
         definition["mod_folder_per_mod"] = True
