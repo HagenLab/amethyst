@@ -10,6 +10,10 @@ JSON format (~/.config/AmethystModManager/custom_games/<game_id>.json):
   "exe_name_alts":     ["MyGame.x86_64"], // optional alternate executable paths
   "deploy_type":       "standard",   // "standard" | "root" | "ue5"
   "mod_data_path":     "Data",       // relative path (standard only; ignored for root/ue5)
+  "mod_data_base":     "game",       // folder mod_data_path is relative to (standard only):
+                                     // "game" (default) | "documents" | "appdata" |
+                                     // "localappdata" | "home" - the latter resolve
+                                     // inside the game's Proton/Wine prefix
   "steam_id":          "",           // optional Steam App ID
   "nexus_game_domain": "",           // optional Nexus domain slug
   "additional_nexus_domains": [],     // optional extra Nexus domain slugs
@@ -27,6 +31,10 @@ Deploy types
 standard - mods go into a single subdirectory (mod_data_path) inside the
            game root, same pattern as Bethesda games and BepInEx.
            Uses the Core backup + filemap deploy approach.
+           With mod_data_base set to a Windows user folder, mod_data_path
+           is resolved under that folder inside the game's prefix instead
+           (Documents/AppData mod folders, same as The Sims handlers); the
+           game then needs a configured prefix and does not use the VFS.
 
 root     - mods are deployed directly to the game's root folder,
            same pattern as The Witcher 3 and Cyberpunk 2077.
@@ -624,10 +632,60 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
     def get_game_path(self) -> Path | None:
         return self._game_path
 
+    @property
+    def mod_data_base(self) -> str:
+        """Folder mod_data_path is relative to: "game" or a prefix user folder.
+
+        Only standard deploys honour it (validate_definition rejects it for
+        root/ue5); an unknown value is kept as-is so deploy fails loudly
+        instead of falling back to the game folder.
+        """
+        if str(self._defn.get("deploy_type", "standard")).lower() != "standard":
+            return "game"
+        return self._defn.get("mod_data_base") or "game"
+
+    def get_hardlink_deploy_targets(self) -> list[tuple[str, Path | None]]:
+        if self.mod_data_base != "game":
+            return [("Game directory", self._game_path),
+                    ("Proton prefix", self._prefix_path)]
+        return super().get_hardlink_deploy_targets()
+
+    @property
+    def supports_profile_vfs(self) -> bool:
+        # The profile VFS virtualizes the game root only; a mod folder in the
+        # prefix's Documents/AppData would sit outside it.
+        return self.mod_data_base == "game"
+
+    def _require_prefix_for_mod_data(self, action: str) -> None:
+        from Utils.wine.prefix import WINE_USER_FOLDERS
+        base = self.mod_data_base
+        if base != "game" and base not in WINE_USER_FOLDERS:
+            raise RuntimeError(
+                f"Cannot {action} {self.name}: unknown mod_data_base {base!r} "
+                f"(expected game or one of {', '.join(WINE_USER_FOLDERS)})."
+            )
+        if base != "game" and self._prefix_path is None:
+            rel = self._defn.get("mod_data_path", "")
+            raise RuntimeError(
+                f"Cannot {action} {self.name}: its mods go to "
+                f"{self.mod_data_base}/{rel} inside the game's Proton/Wine "
+                "prefix, but no prefix is configured for this game. Set the "
+                "prefix path in the game's settings (run the game once through "
+                "Steam/Proton first so the prefix exists), then try again."
+            )
+
     def get_mod_data_path(self) -> Path | None:
+        rel = self._defn.get("mod_data_path", "").strip("/\\").replace("\\", "/")
+        if self.mod_data_base != "game":
+            # Same prefix folders the native handlers use (The Sims); never
+            # the host's own home when no prefix is configured.
+            from Utils.wine.prefix import WINE_USER_FOLDERS, prefix_user_folder
+            if (self._prefix_path is None or not rel
+                    or self.mod_data_base not in WINE_USER_FOLDERS):
+                return None
+            return prefix_user_folder(self._prefix_path, self.mod_data_base) / rel
         if self._game_path is None:
             return None
-        rel = self._defn.get("mod_data_path", "").strip("/\\").replace("\\", "/")
         if rel:
             return self._game_path / rel
         return self._game_path
@@ -635,6 +693,9 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
     def runtime_snapshot_exclude_dirs(self) -> set[str] | None:
         # Exclude the configured deploy subfolder. No subfolder = deploy target
         # is the game root, so there is nothing to snapshot around - None.
+        # A prefix-folder target is outside the game root entirely.
+        if self.mod_data_base != "game":
+            return None
         rel = self._defn.get("mod_data_path", "").strip("/\\").replace("\\", "/")
         if not rel:
             return None
@@ -687,6 +748,7 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         _log = log_fn or (lambda _: None)
         if self._game_path is None:
             raise RuntimeError("Game path is not configured.")
+        self._require_prefix_for_mod_data("deploy")
 
         data_dir = self.get_mod_data_path()
         filemap  = self.get_effective_filemap_path()
@@ -770,6 +832,7 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         _log = log_fn or (lambda _: None)
         if self._game_path is None:
             raise RuntimeError("Game path is not configured.")
+        self._require_prefix_for_mod_data("restore")
         data_dir = self.get_mod_data_path()
         if data_dir is None:
             raise RuntimeError("Mod data path could not be resolved.")
@@ -799,11 +862,15 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         _log(f"Restore: clearing {data_dir.name}/ and moving {data_dir.name}_Core/ back ...")
         _data_rel = self._defn.get("mod_data_path", "").strip("/\\")
         _prefix = _data_rel.replace("\\", "/").lower() + "/" if _data_rel else ""
+        # restore_whitelist paths are game-root relative; they cannot name
+        # files in a prefix user folder, so none apply there.
+        _whitelist = (self.restore_whitelist_matcher(rel_prefix=_prefix)
+                      if self.mod_data_base == "game" else None)
         restored = restore_data_core(
             data_dir,
             overwrite_dir=self.get_effective_overwrite_path(),
             log_fn=_log,
-            restore_whitelist=self.restore_whitelist_matcher(rel_prefix=_prefix),
+            restore_whitelist=_whitelist,
             game=self, profile_dir=self._active_profile_dir,
         )
         _log(f"  Restored {restored} file(s). {data_dir.name}_Core/ removed.")

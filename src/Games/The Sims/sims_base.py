@@ -18,6 +18,7 @@ from Utils.deployment import (
     restore_data_core,
 )
 from Utils.mods.modlist import read_modlist
+from Utils.wine.prefix import WINE_USER_FOLDERS
 
 _PROFILES_DIR = get_profiles_dir()
 
@@ -32,7 +33,7 @@ class SimsBase(BaseGame):
 
     @property
     def user_subpath(self) -> Path:
-        return Path("drive_c/users/steamuser/Documents/Electronic Arts") / self.handler_name
+        return Path(WINE_USER_FOLDERS["documents"]) / "Electronic Arts" / self.handler_name
 
     @property
     def mods_subpath(self) -> Path:

@@ -9,8 +9,13 @@ from urllib.parse import urlsplit
 TEXT_FIELDS = (
     "name", "game_id", "exe_name", "deploy_type", "mod_data_path", "steam_id",
     "nexus_game_domain", "thunderstore_community", "hexium_community", "image_url", "mod_install_prefix",
-    "filemap_casing",
+    "filemap_casing", "mod_data_base",
 )
+#: Folder that ``mod_data_path`` is relative to. ``game`` (the default) is
+#: the game install folder; the others are Windows user folders inside the
+#: game's Proton/Wine prefix (see ``Utils.wine.prefix.WINE_USER_FOLDERS``),
+#: e.g. Documents for games whose Vortex queryModPath() is under Documents.
+MOD_DATA_BASES = ("game", "documents", "appdata", "localappdata", "home")
 LIST_FIELDS = (
     "exe_name_alts", "additional_nexus_domains", "auto_install_deps",
     "mod_folder_strip_prefixes", "conflict_ignore_filenames", "conflict_ignore_foldernames",
@@ -47,6 +52,7 @@ def definition_schema():
     properties.update(
         deploy_type={"enum": ["standard", "root", "ue5"]},
         filemap_casing={"enum": ["upper", "lower", "force_upper", "force_lower", "preserve"]},
+        mod_data_base={"enum": list(MOD_DATA_BASES)},
         custom_routing_rules={"type": "array", "maxItems": 512, "items": {
             "type": "object", "properties": routing, "additionalProperties": False}},
         custom_install_rules={"type": "array", "maxItems": 512, "items": {
@@ -121,6 +127,18 @@ def validate_definition(value):
     for key in ("exe_name", "mod_data_path", "mod_install_prefix"):
         if key in result:
             result[key] = relative_path(result[key])
+    if "mod_data_base" in result:
+        base = result["mod_data_base"] or "game"
+        if base not in MOD_DATA_BASES:
+            raise ValueError(f"mod_data_base must be one of {', '.join(MOD_DATA_BASES)}.")
+        if base != "game":
+            if result.get("deploy_type", "standard") != "standard":
+                raise ValueError("mod_data_base outside the game folder requires deploy_type standard.")
+            if not [part for part in result.get("mod_data_path", "").split("/") if part not in ("", ".")]:
+                # Deploy moves the whole mod folder aside (<folder>_Core), so
+                # it must never be a bare Documents/AppData/home folder.
+                raise ValueError("mod_data_base outside the game folder requires a non-empty mod_data_path.")
+        result["mod_data_base"] = base
     result["exe_name_alts"] = [relative_path(item) for item in result.get("exe_name_alts", [])]
     if "custom_frameworks" in result:
         result["custom_frameworks"] = {k: relative_path(v) for k, v in result["custom_frameworks"].items()}
