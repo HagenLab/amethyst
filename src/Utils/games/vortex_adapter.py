@@ -370,9 +370,110 @@ def _deusex_handler(definition: dict, warnings: list[str]) -> None:
     )
 
 
+# --- Palworld (palworld) UE5 project root + UE4SS routing --------------------
+# Derived from the GPL-3 Vortex extension game-palworld (Black Tree Gaming
+# Ltd. and Nexus Mods contributors; Nexus-Mods/game-palworld, pinned in
+# tools/vortex-shim/community-extensions.pin.json; Nexus site mod 770). It
+# deploys to the install root (queryModPath '.') and routes by mod type,
+# whose recorded getPath() folders all sit under the UE project folder:
+#   palworld-pak-modtype        Pal/Content/Paks/~mods     .pak/.utoc/.ucas
+#   palworld-blueprint-modtype  Pal/Content/Paks/LogicMods paks under LogicMods/
+#   palworld-lua-modtype-v2,
+#   palworld-cpp-modtype        Pal/Binaries/Win64/ue4ss   UE4SS Mods/<name>/...
+# Here that becomes Amethyst's ue5 deploy with mod_data_path = that project
+# folder (the Oblivion Remastered / Hogwarts layout), so the recorded folders
+# are rebased under it, and the extension's installers become routing rules:
+#   palworld-ue4ss         loader dlls (dwmapi/xinput1_3) next to the game
+#                          binary, everything else under ue4ss/
+#   palworld-lua/cppmod    a Mods/ segment is kept from there; otherwise a
+#                          <name>/Scripts|dlls/ folder lands in ue4ss/Mods/<name>
+#   palworld-root-mod      archives rooted at Pal/ lose that segment on install
+# Attribution: GPL-3.0-only, see LICENSE and the manifest's ``attribution``
+# block. Deliberately not ported: setup()'s UE4SS / UnrealPakTool auto-
+# download, the pak-inspection blueprint detection (Amethyst's UE5 deploy has
+# its own LogicMods grouping), PalSchema's submodule renaming, and root mods
+# that ship the install-level Engine/ or Resources/ folders.
+_PALWORLD_MOD_TYPES = {
+    "pak": "palworld-pak-modtype",
+    "logicmods": "palworld-blueprint-modtype",
+    "ue4ss": "palworld-lua-modtype-v2",
+}
+_PALWORLD_UE4SS_LOADERS = ("dwmapi.dll", "xinput1_3.dll")
+_PALWORLD_PAK_EXTS = (".pak", ".utoc", ".ucas")
+# nexusmods.com/palworld (the extension records no nexusPageId).
+_PALWORLD_NEXUS_DOMAIN = "palworld"
+
+
+def _palworld_handler(definition: dict, warnings: list[str]) -> None:
+    mod_types = definition.get("vortex_mod_types", {})
+    dests = {key: mod_types.get(type_id, {}).get("dest") for key, type_id in _PALWORLD_MOD_TYPES.items()}
+    if not all(dests.values()):
+        warnings.append("palworld_ue5_skipped: recorded pak/LogicMods/UE4SS mod-type folders missing")
+        return
+    project = dests["pak"].split("/", 1)[0]
+    if not all(d.lower().startswith(project.lower() + "/") for d in dests.values()):
+        warnings.append(f"palworld_ue5_skipped: recorded mod-type folders not all under {project}/")
+        return
+
+    def rel(dest: str) -> str:
+        return dest[len(project) + 1:]
+
+    pak, logicmods, ue4ss = rel(dests["pak"]), rel(dests["logicmods"]), rel(dests["ue4ss"])
+    binaries = ue4ss.rsplit("/", 1)[0]
+    ue4ss_mods = f"{ue4ss}/Mods"
+    logicmods_parent, logicmods_name = logicmods.rsplit("/", 1)
+
+    definition["nexus_game_domain"] = _PALWORLD_NEXUS_DOMAIN
+    warnings[:] = [w for w in warnings if not w.startswith("nexus_domain_assumed_from_game_id")]
+    definition["deploy_type"] = "ue5"
+    definition["mod_data_path"] = project
+    definition.pop("mod_install_prefix", None)
+    # palworld-root-mod: archives rooted at the project folder.
+    definition["mod_folder_strip_prefixes"] = [project]
+    # Vortex-staged mods keep their mod type; rebase its dest to the
+    # project root the ue5 deploy writes into.
+    rebased = {}
+    for type_id, spec in mod_types.items():
+        dest = spec.get("dest", "")
+        if dest.lower().startswith(project.lower() + "/"):
+            rebased[type_id] = {"dest": rel(dest)}
+        else:
+            warnings.append(f"palworld_mod_type_outside_project:{type_id} ({dest or '.'})")
+    definition["vortex_mod_types"] = rebased
+    definition["custom_routing_rules"] = [
+        # palworld-ue4ss: the proxy loader sits next to the game binary.
+        {"rule_id": "palworld-ue4ss-loader", "dest": binaries,
+         "filenames": list(_PALWORLD_UE4SS_LOADERS), "flatten": True},
+        {"rule_id": "palworld-ue4ss", "dest": binaries,
+         "folders": [ue4ss.rsplit("/", 1)[1]], "flatten": True},
+        # palworld-blueprint-modtype before the pak rule.
+        {"rule_id": "palworld-logicmods", "dest": logicmods_parent,
+         "folders": [logicmods_name], "flatten": True},
+        {"rule_id": "palworld-paks", "dest": pak,
+         "extensions": list(_PALWORLD_PAK_EXTS), "flatten": True},
+        # palworld-lua/cppmod-installer: keep the path from a Mods/ segment.
+        {"rule_id": "palworld-ue4ss-mods", "dest": ue4ss,
+         "folders": ["Mods"], "flatten": True,
+         "exclude_extensions": list(_PALWORLD_PAK_EXTS)},
+        # ... else <name>/Scripts|dlls/... -> ue4ss/Mods/<name>/...
+        {"rule_id": "palworld-lua-scripts", "dest": ue4ss_mods,
+         "folders": ["Scripts"], "include_siblings": True},
+        {"rule_id": "palworld-cpp-dlls", "dest": ue4ss_mods,
+         "folders": ["dlls"], "include_siblings": True},
+        {"rule_id": "palworld-ue4ss-enabled", "dest": ue4ss_mods,
+         "filenames": ["enabled.txt"], "include_siblings": True},
+    ]
+    warnings.append(
+        f"palworld_ue5: ue5 deploy under {project}/ with the recorded pak/LogicMods/"
+        "UE4SS folders and the Vortex palworld-ue4ss/lua/cppmod/root-mod installers "
+        "ported to routing rules (GPL-3 extension Nexus-Mods/game-palworld)"
+    )
+
+
 _BESPOKE_HANDLERS = {
     "vampirebloodlines": _vtmb_handler,
     "deusex": _deusex_handler,
+    "palworld": _palworld_handler,
 }
 
 

@@ -260,6 +260,108 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(got, {"Extras/Readme.txt": "Extras/Readme.txt",
                                "Extras/Foo.u": "Extras/Foo.u"})
 
+    # --- Palworld: Nexus-Mods/game-palworld replaces the vortex-games stub --
+
+    def test_palworld_definition_from_community_manifest(self):
+        manifest = load_manifest("palworld")
+        pin_path = Path(__file__).resolve().parents[3] / "tools" / "vortex-shim" / "community-extensions.pin.json"
+        if pin_path.is_file():
+            pin = json.loads(pin_path.read_text(encoding="utf-8"))
+            entry = next(e for e in pin["extensions"] if e["dir"] == "game-palworld")
+            self.assertEqual(manifest["source"]["repo"], entry["repo"])
+            self.assertEqual(manifest["source"]["commit"], entry["commit"])
+            self.assertTrue(entry["replaces_vortex_games_stub"])
+        self.assertEqual(manifest["source"]["repo"], "Nexus-Mods/game-palworld")
+        self.assertEqual(manifest["source"]["extension_file"], "src/index.ts")
+        self.assertIn("Nexus-Mods/game-palworld", manifest["attribution"]["copyright"])
+        self.assertTrue(manifest["attribution"]["license"].startswith("GPL-3"))
+        self.assertFalse(manifest["game"].get("stub_only"))
+        # The folders come from the recorded extension, not from memory.
+        recorded = {m["id"]: m["path"]["value"] for m in manifest["mod_types"]}
+        self.assertEqual(recorded["palworld-pak-modtype"], "Pal/Content/Paks/~mods")
+        self.assertEqual(recorded["palworld-blueprint-modtype"], "Pal/Content/Paks/LogicMods")
+        self.assertEqual(recorded["palworld-lua-modtype-v2"], "Pal/Binaries/Win64/ue4ss")
+
+        result = definition_for_game("palworld")
+        defn = result["definition"]
+        self.assertEqual(defn["game_id"], "palworld")
+        self.assertEqual(defn["name"], "Palworld")
+        self.assertEqual(defn["exe_name"], "Palworld.exe")
+        self.assertEqual(defn["exe_name_alts"], ["gamelaunchhelper.exe"])
+        self.assertEqual(defn["deploy_type"], "ue5")
+        self.assertEqual(defn["mod_data_path"], "Pal")
+        self.assertEqual(defn["steam_id"], "1623730")
+        self.assertEqual(defn["nexus_game_domain"], "palworld")
+        self.assertEqual(defn["mod_folder_strip_prefixes"], ["Pal"])
+        self.assertFalse(any(w.startswith("nexus_domain_assumed") for w in result["warnings"]))
+        self.assertEqual(defn["vortex_mod_types"]["palworld-pak-modtype"], {"dest": "Content/Paks/~mods"})
+        self.assertEqual(defn["vortex_mod_types"]["palworld-blueprint-modtype"], {"dest": "Content/Paks/LogicMods"})
+        self.assertEqual(defn["vortex_mod_types"]["palworld-lua-modtype-v2"], {"dest": "Binaries/Win64/ue4ss"})
+        self.assertNotIn("palworld-palschema-submodule-modtype", defn["vortex_mod_types"])
+        self.assertEqual([r["rule_id"] for r in defn["custom_routing_rules"]], [
+            "palworld-ue4ss-loader", "palworld-ue4ss", "palworld-logicmods", "palworld-paks",
+            "palworld-ue4ss-mods", "palworld-lua-scripts", "palworld-cpp-dlls", "palworld-ue4ss-enabled",
+        ])
+        self.assertIn("setup", {item["kind"] for item in result["bespoke"]})
+
+    def _palworld_routed(self, files):
+        """Stage a Palworld archive, then resolve it through the UE5 deploy."""
+        from unittest import mock
+        from Games.Custom.custom_game import make_custom_game
+        from Utils.mods.install import stage_file_list
+        game = make_custom_game(definition_for_game("palworld")["definition"])
+        with tempfile.TemporaryDirectory() as tmp:
+            extract = Path(tmp) / "extract"
+            for rel in files:
+                target = extract / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("x")
+            with mock.patch("Utils.games.install_rules._path",
+                            return_value=Path(tmp) / "no-overrides.json"):
+                staged = stage_file_list(game, str(extract), mod_name="Test Mod")
+        self.assertIsNotNone(staged)
+        entries = [(dst.replace("\\", "/"), "Test Mod") for _src, dst, _ in staged]
+        return {rel: f"{dest}/{final}" if dest else final
+                for rel, _mod, dest, final in game._resolve_filemap_entries(entries)}
+
+    def test_palworld_pak_mods_land_in_tilde_mods(self):
+        # palworld-pak-modtype (Pal/Content/Paks/~mods): loose, wrapped and
+        # Pal/-rooted (palworld-root-mod) paks; IoStore companions ride along.
+        self.assertEqual(sorted(self._palworld_routed(
+            ["MyMod/MyMod_P.pak", "MyMod/MyMod_P.utoc", "MyMod/MyMod_P.ucas"]).values()),
+            ["Content/Paks/~mods/MyMod_P.pak", "Content/Paks/~mods/MyMod_P.ucas",
+             "Content/Paks/~mods/MyMod_P.utoc"])
+        self.assertEqual(list(self._palworld_routed(
+            ["Pal/Content/Paks/~mods/MyMod_P.pak"]).values()),
+            ["Content/Paks/~mods/MyMod_P.pak"])
+
+    def test_palworld_logicmods_keep_their_folder(self):
+        # palworld-blueprint-modtype (Pal/Content/Paks/LogicMods).
+        for layout in (["LogicMods/BP_P.pak"], ["Pal/Content/Paks/LogicMods/BP_P.pak"]):
+            self.assertEqual(list(self._palworld_routed(layout).values()),
+                             ["Content/Paks/LogicMods/BP_P.pak"])
+
+    def test_palworld_ue4ss_mods_go_under_ue4ss_mods(self):
+        # palworld-lua/cppmod-installer: <name>/Scripts|dlls -> ue4ss/Mods/<name>,
+        # a Mods/ segment is kept from there on.
+        got = self._palworld_routed(["CoolMod/Scripts/main.lua", "CoolMod/enabled.txt"])
+        self.assertEqual(sorted(got.values()), [
+            "Binaries/Win64/ue4ss/Mods/CoolMod/Scripts/main.lua",
+            "Binaries/Win64/ue4ss/Mods/CoolMod/enabled.txt"])
+        self.assertEqual(list(self._palworld_routed(["CppMod/dlls/main.dll"]).values()),
+                         ["Binaries/Win64/ue4ss/Mods/CppMod/dlls/main.dll"])
+        for layout in ("Mods/CoolMod/Scripts/main.lua",
+                       "Pal/Binaries/Win64/ue4ss/Mods/CoolMod/Scripts/main.lua"):
+            self.assertEqual(list(self._palworld_routed([layout]).values()),
+                             ["Binaries/Win64/ue4ss/Mods/CoolMod/Scripts/main.lua"])
+
+    def test_palworld_ue4ss_itself_splits_loader_and_payload(self):
+        # palworld-ue4ss: proxy loader beside the game binary, payload in ue4ss/.
+        got = self._palworld_routed(["dwmapi.dll", "ue4ss/UE4SS.dll", "ue4ss/UE4SS-settings.ini"])
+        self.assertEqual(sorted(got.values()), [
+            "Binaries/Win64/dwmapi.dll", "Binaries/Win64/ue4ss/UE4SS-settings.ini",
+            "Binaries/Win64/ue4ss/UE4SS.dll"])
+
     def test_every_manifest_loads_and_index_matches_files(self):
         index = load_index()
         self.assertEqual(index["game_count"], 86)
@@ -313,6 +415,7 @@ class VortexAdapterSelfTest(unittest.TestCase):
         ok, skipped = adaptable_game_ids()
         self.assertIn("vampirebloodlines", ok)
         self.assertIn("deusex", ok)
+        self.assertIn("palworld", ok)
         self.assertIn("starfield", skipped)
         # Oblivion Remastered has no extension in the pinned vortex-games
         # tree (game-oblivion is the classic, Steam 22330); Amethyst ships a
@@ -400,18 +503,19 @@ class VortexAdapterSelfTest(unittest.TestCase):
         counts = report["counts"]
         self.assertEqual(report["total"], 86)
         self.assertEqual(counts["pass"], 59)
-        self.assertEqual(counts["pass_with_bespoke_handler"], 2)
-        self.assertEqual(counts["passing_total"], 61)
-        self.assertEqual(counts["fail"], 25)
+        self.assertEqual(counts["pass_with_bespoke_handler"], 3)
+        self.assertEqual(counts["passing_total"], 62)
+        self.assertEqual(counts["fail"], 24)
         self.assertEqual(counts["fail_by_reason"], {
             "query_mod_path_bespoke": 16,
-            "stub_only_no_executable": 9,
+            "stub_only_no_executable": 8,
         })
 
         by_id = {row["game_id"]: row for row in report["rows"]}
         self.assertEqual(by_id["vampirebloodlines"]["result"], "pass-with-bespoke-handler")
         self.assertNotIn("mod_type_test", by_id["vampirebloodlines"]["bespoke_kinds_unhandled"])
         self.assertEqual(by_id["deusex"]["result"], "pass-with-bespoke-handler")
+        self.assertEqual(by_id["palworld"]["result"], "pass-with-bespoke-handler")
         self.assertNotIn("installer", by_id["deusex"]["bespoke_kinds_unhandled"])
         self.assertEqual(by_id["baldursgate3"]["failure_reason"], "query_mod_path_bespoke")
         self.assertEqual(by_id["starfield"]["failure_reason"], "stub_only_no_executable")
