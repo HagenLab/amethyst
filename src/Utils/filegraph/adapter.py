@@ -260,6 +260,22 @@ class GameCandidateAdapter:
         self.scan_timings[phase] = (
             self.scan_timings.get(phase, 0.0) + time.perf_counter() - started)
 
+    def _load_per_mod_subdirs(self) -> None:
+        # Folder-per-mod names depend on the current enabled state, so this
+        # must run on toggles too (not only on a full rules refresh).
+        try:
+            if getattr(self.game, "mod_folder_per_mod", False):
+                from Utils.mods.modlist import read_modlist
+                from Utils.games.custom_definitions import per_mod_folder_subdirs
+                self._per_mod_subdirs = per_mod_folder_subdirs(
+                    read_modlist(self.profile_dir / "modlist.txt"),
+                    log_fn=self.log)
+            else:
+                self._per_mod_subdirs = {}
+        except Exception as exc:
+            self.log(f"Per-mod folder scan warning: {exc}")
+            self._per_mod_subdirs = {}
+
     def _refresh_profile_rules(self) -> None:
         self._vortex_instructions.clear()
         self._vortex_discovery.clear()
@@ -293,18 +309,7 @@ class GameCandidateAdapter:
             self._per_mod_strips = load_per_mod_strip_prefixes(self.profile_dir)
         except Exception:
             self._per_mod_strips = {}
-        try:
-            if getattr(self.game, "mod_folder_per_mod", False):
-                from Utils.mods.modlist import read_modlist
-                from Utils.games.custom_definitions import per_mod_folder_subdirs
-                self._per_mod_subdirs = per_mod_folder_subdirs(
-                    read_modlist(self.profile_dir / "modlist.txt"),
-                    log_fn=self.log)
-            else:
-                self._per_mod_subdirs = {}
-        except Exception as exc:
-            self.log(f"Per-mod folder scan warning: {exc}")
-            self._per_mod_subdirs = {}
+        self._load_per_mod_subdirs()
         try:
             from Utils.deployment.shared import (
                 expand_separator_deploy_paths, expand_separator_raw_deploy,
@@ -904,7 +909,8 @@ class GameCandidateAdapter:
                 if per_mod_folder:
                     normalized = path.replace("\\", "/")
                     first_segment = normalized.split("/", 1)[0]
-                    if first_segment.casefold() != per_mod_folder.casefold():
+                    if ("/" not in normalized
+                            or first_segment.casefold() != per_mod_folder.casefold()):
                         relative = f"{per_mod_folder}/{normalized}"
                 full = self._join(data_prefix, relative)
                 out[key] = [_Route(target, _wire_path(full), full, path)]
@@ -1587,6 +1593,7 @@ class GameCandidateAdapter:
             self._refresh_profile_rules()
         else:
             self._refresh_blacklist()
+            self._load_per_mod_subdirs()
         try:
             from Utils.mods.modlist import read_modlist
             ordered = [

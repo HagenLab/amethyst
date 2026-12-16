@@ -223,7 +223,9 @@ def deploy_filemap_to_root(
         # carry the folder from the filegraph route.
         if _package_subdir:
             _first_segment = dst_rel.split("/", 1)[0]
-            if _first_segment.casefold() != _package_subdir.casefold():
+            # A bare file named like the folder ("PackA") is not already inside it.
+            if ("/" not in dst_rel
+                    or _first_segment.casefold() != _package_subdir.casefold()):
                 dst_rel = f"{_package_subdir}/{dst_rel}"
 
         # Skip if a higher-priority entry already resolved to the same destination

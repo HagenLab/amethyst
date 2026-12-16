@@ -840,7 +840,9 @@ def deploy_filemap(
         _package_subdir = _per_subdir.get(mod_name)
         if _package_subdir and effective_dir is deploy_dir:
             _first_segment = dst_rel.split("/", 1)[0]
-            if _first_segment.casefold() != _package_subdir.casefold():
+            # A bare file named like the folder ("PackA") is not already inside it.
+            if ("/" not in dst_rel
+                    or _first_segment.casefold() != _package_subdir.casefold()):
                 dst_rel = f"{_package_subdir}/{dst_rel}"
                 dst_rel_lower = dst_rel.lower()
 
