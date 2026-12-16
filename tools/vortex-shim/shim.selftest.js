@@ -5,7 +5,8 @@
  *
  *   node tools/vortex-shim/shim.selftest.js <vortex-games-dir>
  *
- * Covers the two host/shape hazards CodeRabbit flagged:
+ * Covers the two host/shape hazards CodeRabbit flagged, plus (3) the
+ * queryModPath known-user-folder rules (classifyKnownFolder + recordings):
  *  1. Recordings must not depend on the generator host's platform: the
  *     shim loads extensions under fixed linux/win32 platforms, so a run
  *     preloaded to look like a win32 host must produce the same
@@ -92,6 +93,51 @@ check('--only=--nomatch accepted as literal filter', eqForm.status === 0,
   `exit=${eqForm.status} ${(eqForm.stderr || '').split('\n').pop()}`);
 check('filtered run writes no index.json', !fs.existsSync(path.join(outDir, 'index.json')));
 check('filtered run writes no manifests for empty match', fs.readdirSync(outDir).length === 0);
+
+// --- 3. queryModPath known Windows user folders -----------------------------
+// getPath/getVortexPath return paths inside one fake Windows user profile;
+// classifyKnownFolder maps a result back to (kind, relative remainder) and
+// refuses anything that leaves the profile or is not a known folder.
+const { classifyKnownFolder, knownFolderPath } = require('./shim');
+const kf = (name) => knownFolderPath(name, '/__ELECTRON__');
+const classifyCases = [
+  [path.join(kf('documents'), 'BioWare', 'Dragon Age 2'), { base: 'documents', value: 'BioWare/Dragon Age 2' }],
+  [path.join(kf('appData'), 'Surviving Mars', 'mods'), { base: 'appdata', value: 'Surviving Mars/mods' }],
+  [path.join(kf('localAppData'), 'Larian Studios'), { base: 'localappdata', value: 'Larian Studios' }],
+  // Prison Architect: path.resolve(appData, '..', 'Local', ...)
+  [path.resolve(kf('appData'), '..', 'Local', 'Introversion'), { base: 'localappdata', value: 'Introversion' }],
+  [path.join(kf('home'), '.factorio', 'mods'), { base: 'home', value: '.factorio/mods' }],
+  [path.join(kf('home'), 'Documents', 'x'), { base: 'documents', value: 'x' }],
+  [kf('documents'), { base: 'documents', value: '' }],
+  [path.join(kf('home'), '..', 'Public', 'x'), null],
+  [path.join(kf('userData'), 'mods'), null],
+  [path.join(kf('temp'), 'mods'), null],
+  ['/__GAME__/Data', null],
+  ['C:/Users/x/Documents', null],
+];
+for (const [input, want] of classifyCases) {
+  const got = classifyKnownFolder(input);
+  check(`classifyKnownFolder(${input})`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+}
+
+const qmpCases = [
+  // [extension dir, expected query_mod_path, expected bespoke detail fragment]
+  ['game-dragonage2', { value: 'BioWare/Dragon Age 2/packages/core/override', status: 'known_folder', base: 'documents' }, null],
+  ['game-prisonarchitect', { value: 'Introversion/Prison Architect/mods', status: 'known_folder', base: 'localappdata' }, null],
+  // platform-dependent: Linux ~/.factorio vs Windows AppData
+  ['game-factorio', { value: null, status: 'bespoke' }, 'home:.factorio/mods | appdata:Factorio/mods'],
+  // fs-dependent: GC3Crusade only when it exists
+  ['game-galciv3', { value: null, status: 'bespoke' }, 'documents:My Games/GalCiv3 | documents:My Games/GC3Crusade'],
+];
+for (const [dir, want, detail] of qmpCases) {
+  const recording = runOne(path.join(sourceDir, dir));
+  const got = recording && recording.game && recording.game.query_mod_path;
+  check(`${dir}: query_mod_path`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+  const qmpBespoke = ((recording && recording.bespoke) || []).filter((b) => b.kind === 'query_mod_path');
+  check(`${dir}: query_mod_path bespoke entry`,
+    detail ? qmpBespoke.some((b) => b.detail.includes(detail)) : qmpBespoke.length === 0,
+    JSON.stringify(qmpBespoke));
+}
 
 console.log(failures ? `shim.selftest: ${failures} failure(s)` : 'shim.selftest: all checks passed');
 process.exit(failures ? 1 : 0);
