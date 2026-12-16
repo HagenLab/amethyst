@@ -455,7 +455,7 @@
         "427520"
       ],
       "bespoke_kinds": [
-        "query_mod_path",
+        "query_mod_path_platform",
         "query_path",
         "setup"
       ],

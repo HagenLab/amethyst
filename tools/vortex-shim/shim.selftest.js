@@ -6,7 +6,8 @@
  *   node tools/vortex-shim/shim.selftest.js <vortex-games-dir>
  *
  * Covers the two host/shape hazards CodeRabbit flagged, plus (3) the
- * queryModPath known-user-folder rules (classifyKnownFolder + recordings):
+ * queryModPath known-user-folder rules (classifyKnownFolder + recordings,
+ * including per-platform platform_known_folder recordings):
  *  1. Recordings must not depend on the generator host's platform: the
  *     shim loads extensions under fixed linux/win32 platforms, so a run
  *     preloaded to look like a win32 host must produce the same
@@ -128,26 +129,76 @@ const qmpCases = [
   // [extension dir, expected query_mod_path, expected bespoke detail fragment]
   ['game-dragonage2', { value: 'BioWare/Dragon Age 2/packages/core/override', status: 'known_folder', base: 'documents' }, null],
   ['game-prisonarchitect', { value: 'Introversion/Prison Architect/mods', status: 'known_folder', base: 'localappdata' }, null],
-  // platform-dependent: Linux ~/.factorio vs Windows AppData
-  ['game-factorio', { value: null, status: 'bespoke' }, 'home:.factorio/mods | appdata:Factorio/mods'],
   // fs-dependent: GC3Crusade only when it exists
   ['game-galciv3', { value: null, status: 'bespoke' }, 'documents:My Games/GalCiv3 | documents:My Games/GC3Crusade'],
+  // NWN2: one known folder (the adapter refuses it as a whole user folder)
+  ['game-neverwinter-nights2', { value: 'Neverwinter Nights 2', status: 'known_folder', base: 'documents' }, null],
 ];
 for (const [dir, want, detail] of qmpCases) {
   const recording = runOne(path.join(sourceDir, dir));
   const got = recording && recording.game && recording.game.query_mod_path;
   check(`${dir}: query_mod_path`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
-  const qmpBespoke = ((recording && recording.bespoke) || []).filter((b) => b.kind === 'query_mod_path');
+  const qmpBespoke = ((recording && recording.bespoke) || []).filter((b) => b.kind.startsWith('query_mod_path'));
   check(`${dir}: query_mod_path bespoke entry`,
-    detail ? qmpBespoke.some((b) => b.detail.includes(detail)) : qmpBespoke.length === 0,
+    detail ? qmpBespoke.some((b) => b.kind === 'query_mod_path' && b.detail.includes(detail)) : qmpBespoke.length === 0,
     JSON.stringify(qmpBespoke));
+  check(`${dir}: no executable.platforms unless platform-keyed`,
+    !(recording && recording.game && recording.game.executable && recording.game.executable.platforms),
+    JSON.stringify(recording && recording.game && recording.game.executable));
 }
+
+// Platform-only dependence (Factorio: process.platform picks Linux
+// ~/.factorio/mods vs Windows AppData/Factorio/mods) is recorded per
+// platform, with each platform's executables, plus a bespoke note that
+// the native Linux host folder is not translated.
+{
+  const recording = runOne(path.join(sourceDir, 'game-factorio'));
+  const g = recording && recording.game;
+  const wantQmp = { value: null, status: 'platform_known_folder', platforms: {
+    linux: { base: 'home', value: '.factorio/mods' },
+    win32: { base: 'appdata', value: 'Factorio/mods' } } };
+  check('game-factorio: platform_known_folder', !!g && JSON.stringify(g.query_mod_path) === JSON.stringify(wantQmp),
+    JSON.stringify(g && g.query_mod_path));
+  check('game-factorio: executable per platform',
+    !!g && JSON.stringify(g.executable.platforms) === JSON.stringify({ linux: ['bin/x64/factorio'], win32: ['bin/x64/Factorio.exe'] }),
+    JSON.stringify(g && g.executable));
+  const notes = ((recording && recording.bespoke) || []).filter((b) => b.kind.startsWith('query_mod_path'));
+  check('game-factorio: bespoke note names both platforms',
+    notes.length === 1 && notes[0].kind === 'query_mod_path_platform'
+      && notes[0].detail.includes('linux: home:.factorio/mods | win32: appdata:Factorio/mods'),
+    JSON.stringify(notes));
+}
+
+// A folder that depends on the platform AND on fs state within one
+// platform is not platform-keyed: it stays bespoke.
+function writeExt(name, src) {
+  const dir = path.join(preloadDir, name);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'index.js'), src);
+  return dir;
+}
+const mixed = runOne(writeExt('game-mixed', `
+const path = require('path');
+const { app } = require('electron');
+const { fs } = require('vortex-api');
+function modPath() {
+  if (process.platform === 'win32') return path.join(app.getPath('appData'), 'Mixed', 'mods');
+  try { fs.statSync('/x'); return path.join(app.getPath('home'), '.mixed', 'a'); }
+  catch (e) { return path.join(app.getPath('home'), '.mixed', 'b'); }
+}
+module.exports = { default: (context) => {
+  context.registerGame({ id: 'mixed', name: 'Mixed', executable: () => 'mixed.exe',
+    queryModPath: modPath, requiredFiles: [] });
+  return true;
+} };
+`));
+check('platform + fs dependence stays bespoke',
+  !!mixed && mixed.game.query_mod_path.status === 'bespoke' && !mixed.game.executable.platforms,
+  JSON.stringify(mixed && mixed.game));
 
 // Module-scope platform capture: the folder is chosen once at load, so only
 // a fresh load per platform scenario reveals that it is platform-dependent.
-const captureDir = path.join(preloadDir, 'game-capture');
-fs.mkdirSync(captureDir);
-fs.writeFileSync(path.join(captureDir, 'index.js'), `
+const captureDir = writeExt('game-capture', `
 const path = require('path');
 const { app } = require('electron');
 const IS_LINUX = process.platform === 'linux';

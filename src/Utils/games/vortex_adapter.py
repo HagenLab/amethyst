@@ -17,6 +17,10 @@ Mapping (docs/vortex-bridge-survey.md section 4):
   queryModPath() (known folder) -> mod_data_base documents/appdata/
                                    localappdata/home + mod_data_path,
                                    resolved inside the game's Wine prefix
+  queryModPath() (per platform) -> the win32 known folder as above, with
+                                   the win32 executable only (Proton build;
+                                   the native build's host folder and exe
+                                   are not translated)
   details.steamAppId /
   environment.SteamAPPId        -> steam_id
   registerModType getPath()     -> vortex_mod_types {id: {dest}}
@@ -126,6 +130,46 @@ def _relative_dest(value):
     return "/".join(parts)
 
 
+def _known_folder_mod_path(base, raw) -> tuple[str, str]:
+    """Validate a recorded (known folder kind, relative path) pair.
+
+    Returns ``(mod_data_base, mod_data_path)`` or raises
+    :class:`VortexAdapterError` for an unknown kind, an unsafe/bare path, or
+    a path that is the game's whole user-data folder.
+    """
+    if base not in KNOWN_FOLDER_BASES:
+        raise VortexAdapterError("query_mod_path_bespoke", f"unknown known-folder kind {base!r}")
+    # Same outer-whitespace strip validate_definition applies, so the
+    # component count below sees the path that will be stored.
+    mod_path = _relative_dest(raw.strip() if isinstance(raw, str) else raw)
+    if not mod_path:
+        raise VortexAdapterError(
+            "query_mod_path_bespoke",
+            f"queryModPath() is the bare {base} folder or unsafe "
+            f"({raw!r}); refusing to deploy over a whole user folder",
+        )
+    parts = mod_path.split("/")
+    # One component under Documents/AppData is the game's whole user-data
+    # folder (saves, settings, logs), e.g. Neverwinter Nights 2's
+    # Documents/Neverwinter Nights 2; so is Documents/My Games/<Game>, the
+    # Windows convention for a game's user-data root (Galactic
+    # Civilizations III's My Games/GalCiv3 holds Save/, prefs, Mods/ and
+    # Factions/). Deploy would move it to <folder>_Core and Restore would
+    # sweep files the game wrote meanwhile (new saves) to the overwrite folder.
+    my_games = base == "documents" and len(parts) == 2 and parts[0].casefold() == "my games"
+    if len(parts) == 1 or my_games:
+        where = f"{base}/My Games" if my_games else base
+        raise VortexAdapterError(
+            "query_mod_path_whole_user_folder",
+            f"queryModPath() is {base}/{mod_path}, a single folder directly "
+            f"under {where}: the game's whole user-data folder (saves, "
+            "settings), not a dedicated mods folder; deploy would move it to "
+            f"{parts[-1]}_Core and restore would move saves written while deployed "
+            "to the overwrite folder",
+        )
+    return base, mod_path
+
+
 def manifest_to_definition(manifest: dict) -> dict:
     """Map one manifest to a validated custom-game definition.
 
@@ -154,38 +198,51 @@ def manifest_to_definition(manifest: dict) -> dict:
 
     qmp = game.get("query_mod_path") or {}
     mod_data_base = "game"
+    # Executables of a native build whose mods live outside any prefix;
+    # never offered as alternates (see platform_known_folder below).
+    native_exes: set[str] = set()
+    proton_only = False
     if qmp.get("status") == "known_folder":
         # The shim proved the path is one Windows user folder plus a
         # relative remainder in every probe scenario; map the folder kind
         # 1:1 onto mod_data_base (resolved inside the game's prefix).
-        mod_data_base = qmp.get("base")
-        if mod_data_base not in KNOWN_FOLDER_BASES:
-            raise VortexAdapterError(
-                "query_mod_path_bespoke", f"unknown known-folder kind {mod_data_base!r}")
-        # Same outer-whitespace strip validate_definition applies, so the
-        # component count below sees the path that will be stored.
-        raw = qmp.get("value")
-        mod_path = _relative_dest(raw.strip() if isinstance(raw, str) else raw)
-        if not mod_path:
+        mod_data_base, mod_path = _known_folder_mod_path(qmp.get("base"), qmp.get("value"))
+    elif qmp.get("status") == "platform_known_folder":
+        # The folder depends only on process.platform (Factorio: Linux
+        # ~/.factorio/mods, Windows AppData/Factorio/mods). Only the win32
+        # answer lives in a Windows user folder a Proton/Wine prefix has;
+        # the native Linux one is the host's own home, which custom
+        # definitions never deploy into (a shared definition could then
+        # target any host dotfolder). So the definition is the Windows
+        # build's: its win32 executable is the only exe, and the native
+        # executable is dropped, so a native install is not detected as
+        # this game rather than deployed into a prefix it never reads.
+        platforms = qmp.get("platforms") or {}
+        win = platforms.get("win32") or {}
+        exe_platforms = (game.get("executable") or {}).get("platforms") or {}
+        win_exes = [str(e).replace("\\", "/") for e in exe_platforms.get("win32") or []]
+        if len(win_exes) != 1 or not win_exes[0].lower().endswith(".exe") or not _relative_dest(win_exes[0]):
             raise VortexAdapterError(
                 "query_mod_path_bespoke",
-                f"queryModPath() is the bare {mod_data_base} folder or unsafe "
-                f"({qmp.get('value')!r}); refusing to deploy over a whole user folder",
+                "queryModPath() depends on the platform, and no single recorded win32 "
+                f"executable identifies the Windows build (win32 executables: {win_exes})",
             )
-        if len(mod_path.split("/")) == 1:
-            # One component under Documents/AppData is the game's whole
-            # user-data folder (saves, settings, logs), e.g. Neverwinter
-            # Nights 2's Documents/Neverwinter Nights 2. Deploy would move
-            # it to <folder>_Core and Restore would sweep files the game
-            # wrote meanwhile (new saves) out to the overwrite folder.
-            raise VortexAdapterError(
-                "query_mod_path_whole_user_folder",
-                f"queryModPath() is {mod_data_base}/{mod_path}, a single folder directly "
-                f"under {mod_data_base}: the game's whole user-data folder (saves, "
-                "settings), not a dedicated mods folder; deploy would move it to "
-                f"{mod_path}_Core and restore would move saves written while deployed "
-                "to the overwrite folder",
-            )
+        mod_data_base, mod_path = _known_folder_mod_path(win.get("base"), win.get("value"))
+        exe = win_exes[0]
+        proton_only = True
+        for plat, exes in exe_platforms.items():
+            if plat != "win32":
+                native_exes.update(str(e).replace("\\", "/") for e in exes or [])
+        native_exes.discard(exe)
+        others = ", ".join(
+            f"{plat}: {spec.get('base')}:{spec.get('value')}"
+            for plat, spec in sorted(platforms.items()) if plat != "win32" and isinstance(spec, dict))
+        warnings.append(
+            f"proton_only:{mod_data_base}/{mod_path} (queryModPath() depends on the platform; "
+            f"the definition follows the Windows build {exe} run through Proton; the native "
+            f"build's host folder ({others or 'none recorded'}) is not translated, and its "
+            f"executable ({', '.join(sorted(native_exes)) or 'none recorded'}) is not matched)"
+        )
     elif qmp.get("status") != "recorded" or qmp.get("value") is None:
         recorded = [b.get("detail") for b in bespoke
                     if b.get("kind") == "query_mod_path" and b.get("detail")]
@@ -250,12 +307,15 @@ def manifest_to_definition(manifest: dict) -> dict:
     alts: list[str] = []
     for alt in (game.get("executable") or {}).get("alternates") or []:
         alt = str(alt).replace("\\", "/")
-        if alt != definition["exe_name"] and _relative_dest(alt) and alt not in alts:
+        if (alt != definition["exe_name"] and alt not in native_exes
+                and _relative_dest(alt) and alt not in alts):
             alts.append(alt)
     for req in game.get("required_files") or []:
         req = str(req).replace("\\", "/")
         if req != definition["exe_name"] and req.lower().endswith((".exe", ".x86_64", ".bin.x86_64")):
-            if _relative_dest(req) is not None and req not in alts:
+            if proton_only and not req.lower().endswith(".exe"):
+                continue
+            if _relative_dest(req) is not None and req not in alts and req not in native_exes:
                 alts.append(req)
     if alts:
         definition["exe_name_alts"] = alts

@@ -413,7 +413,9 @@ class VortexAdapterSelfTest(unittest.TestCase):
         "survivingmars": ("appdata", "Surviving Mars/mods"),
         "grimrock": ("documents", "Almost Human/Legend of Grimrock/Dungeons"),
     }
-    # Recorded as a known folder by the shim, but refused by the adapter.
+    # Recorded as a known folder by the shim, but refused by the adapter:
+    # NWN2 mods ship override/, hak/, modules/, campaigns/... relative to
+    # this folder, which also holds saves/, localvault/ and nwn2player.ini.
     WHOLE_USER_FOLDER_GAMES = {
         "neverwinter2": ("documents", "Neverwinter Nights 2"),
     }
@@ -474,13 +476,67 @@ class VortexAdapterSelfTest(unittest.TestCase):
         for game_id, (_base, rel) in self.KNOWN_FOLDER_GAMES.items():
             self.assertGreater(len(rel.split("/")), 1, game_id)
 
-    def test_platform_dependent_mod_path_stays_bespoke(self):
+    def test_platform_keyed_mod_path_adapts_to_proton_build(self):
         # Rule: Factorio's queryModPath() is ~/.factorio/mods on Linux and
-        # AppData/Factorio/mods on Windows - not one folder, not guessed.
-        with self.assertRaises(VortexAdapterError) as ctx:
-            definition_for_game("factorio")
-        self.assertEqual(ctx.exception.reason, "query_mod_path_bespoke")
-        self.assertIn("home:.factorio/mods | appdata:Factorio/mods", ctx.exception.detail)
+        # AppData/Factorio/mods on Windows, picked only by process.platform.
+        # The shim records both; the adapter takes the Windows folder (inside
+        # the Proton prefix) with the Windows exe only, and never the host
+        # ~/.factorio or the native exe (a native install is not matched).
+        manifest = load_manifest("factorio")
+        qmp = manifest["game"]["query_mod_path"]
+        self.assertEqual(qmp, {"value": None, "status": "platform_known_folder", "platforms": {
+            "linux": {"base": "home", "value": ".factorio/mods"},
+            "win32": {"base": "appdata", "value": "Factorio/mods"}}})
+        self.assertEqual(manifest["game"]["executable"]["platforms"],
+                         {"linux": ["bin/x64/factorio"], "win32": ["bin/x64/Factorio.exe"]})
+        result = definition_for_game("factorio")
+        defn = result["definition"]
+        self.assertEqual(defn["exe_name"], "bin/x64/Factorio.exe")
+        self.assertEqual(defn["exe_name_alts"], [])
+        self.assertEqual(defn["mod_data_base"], "appdata")
+        self.assertEqual(defn["mod_data_path"], "Factorio/mods")
+        self.assertEqual(defn["deploy_type"], "standard")
+        self.assertEqual(defn["steam_id"], "427520")
+        proton = [w for w in result["warnings"] if w.startswith("proton_only:")]
+        self.assertEqual(len(proton), 1, result["warnings"])
+        self.assertIn("linux: home:.factorio/mods", proton[0])
+        self.assertIn("bin/x64/factorio", proton[0])
+
+    def _platform_manifest(self, win32, exes):
+        manifest = json.loads(json.dumps(load_manifest("factorio")))
+        manifest["game"]["query_mod_path"]["platforms"]["win32"] = win32
+        manifest["game"]["executable"]["platforms"] = exes
+        return manifest
+
+    def test_platform_keyed_mod_path_unsafe_variants_refused(self):
+        # Rule: the win32 variant passes the same known-folder checks, and
+        # it needs exactly one recorded win32 .exe to identify the build.
+        linux_exe = ["bin/x64/factorio"]
+        good = {"base": "appdata", "value": "Factorio/mods"}
+        cases = (
+            ({"base": "appdata", "value": "Factorio"}, {"linux": linux_exe, "win32": ["a.exe"]},
+             "query_mod_path_whole_user_folder"),
+            ({"base": "documents", "value": "My Games/Factorio"}, {"linux": linux_exe, "win32": ["a.exe"]},
+             "query_mod_path_whole_user_folder"),
+            ({"base": "appdata", "value": "../x/mods"}, {"linux": linux_exe, "win32": ["a.exe"]},
+             "query_mod_path_bespoke"),
+            ({"base": "desktop", "value": "Factorio/mods"}, {"linux": linux_exe, "win32": ["a.exe"]},
+             "query_mod_path_bespoke"),
+            (good, {"linux": linux_exe, "win32": []}, "query_mod_path_bespoke"),
+            (good, {"linux": linux_exe, "win32": ["a.exe", "b.exe"]}, "query_mod_path_bespoke"),
+            (good, {"linux": linux_exe, "win32": ["bin/x64/factorio"]}, "query_mod_path_bespoke"),
+            (good, None, "query_mod_path_bespoke"),
+        )
+        for win32, exes, reason in cases:
+            with self.subTest(win32=win32, exes=exes):
+                with self.assertRaises(VortexAdapterError) as ctx:
+                    manifest_to_definition(self._platform_manifest(win32, exes))
+                self.assertEqual(ctx.exception.reason, reason)
+        # Native .x86_64 required files are not offered as alternates either.
+        manifest = self._platform_manifest(good, {"linux": linux_exe, "win32": ["bin/x64/Factorio.exe"]})
+        manifest["game"]["required_files"] = ["bin/x64/factorio.x86_64", "bin/x64/Launcher.exe"]
+        defn = manifest_to_definition(manifest)["definition"]
+        self.assertEqual(defn["exe_name_alts"], ["bin/x64/Launcher.exe"])
 
     def test_fs_dependent_mod_path_stays_bespoke(self):
         # Rule: GalCiv3 picks GC3Crusade or GalCiv3 by statSync - not guessed.
@@ -489,9 +545,25 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(ctx.exception.reason, "query_mod_path_bespoke")
         self.assertIn("documents:My Games/GalCiv3 | documents:My Games/GC3Crusade",
                       ctx.exception.detail)
+        # Either candidate alone is still the game's whole user-data folder
+        # (Save/, prefs, Mods/, Factions/), so picking one would be refused.
+        for value in ("My Games/GalCiv3", "My Games/GC3Crusade", "my games/GalCiv3/"):
+            with self.subTest(value=value):
+                with self.assertRaises(VortexAdapterError) as ctx:
+                    manifest_to_definition(self._known_folder_manifest("documents", value))
+                self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
+                self.assertIn("under documents/My Games", ctx.exception.detail)
+        # Only Documents/My Games is the convention; elsewhere two components
+        # are a dedicated folder, and deeper My Games paths are fine.
+        defn = manifest_to_definition(self._known_folder_manifest("appdata", "My Games/Mods"))
+        self.assertEqual(defn["definition"]["mod_data_path"], "My Games/Mods")
+        defn = manifest_to_definition(self._known_folder_manifest("documents", "My Games/GalCiv3/Mods"))
+        self.assertEqual(defn["definition"]["mod_data_path"], "My Games/GalCiv3/Mods")
 
     def test_opaque_mod_path_stays_bespoke_with_reason(self):
-        # Rule: MSFS reads process.env.LOCALAPPDATA and probes candidates;
+        # Rule: MSFS reads process.env.LOCALAPPDATA, probes candidate
+        # folders and parses UserCfg.opt for the user-chosen
+        # InstalledPackagesPath at runtime; no static folder is sound, and
         # the probe error is carried into the adapter's failure detail.
         with self.assertRaises(VortexAdapterError) as ctx:
             definition_for_game("microsoftflightsimulator")
@@ -780,18 +852,18 @@ class VortexAdapterSelfTest(unittest.TestCase):
         report = collect_coverage()
         counts = report["counts"]
         self.assertEqual(report["total"], 86)
-        # 16 -> 3 query_mod_path_bespoke + 1 whole-user-folder refusal:
+        # 16 -> 2 query_mod_path_bespoke + 1 whole-user-folder refusal:
         # known_folder fixed the 8 games in KNOWN_FOLDER_GAMES plus the 4
         # with native handlers (baldursgate3, dragonage, thesims3,
-        # thesims4); neverwinter2 is refused (whole Documents/NWN2 folder);
-        # factorio, galacticcivilizations3 and microsoftflightsimulator
-        # stay bespoke.
-        self.assertEqual(counts["pass"], 71)
+        # thesims4); platform_known_folder adapts factorio (Proton build);
+        # neverwinter2 is refused (whole Documents/NWN2 folder);
+        # galacticcivilizations3 and microsoftflightsimulator stay bespoke.
+        self.assertEqual(counts["pass"], 72)
         self.assertEqual(counts["pass_with_bespoke_handler"], 3)
-        self.assertEqual(counts["passing_total"], 74)
-        self.assertEqual(counts["fail"], 12)
+        self.assertEqual(counts["passing_total"], 75)
+        self.assertEqual(counts["fail"], 11)
         self.assertEqual(counts["fail_by_reason"], {
-            "query_mod_path_bespoke": 3,
+            "query_mod_path_bespoke": 2,
             "query_mod_path_whole_user_folder": 1,
             "stub_only_no_executable": 8,
         })
@@ -802,7 +874,9 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(by_id["deusex"]["result"], "pass-with-bespoke-handler")
         self.assertEqual(by_id["palworld"]["result"], "pass-with-bespoke-handler")
         self.assertNotIn("installer", by_id["deusex"]["bespoke_kinds_unhandled"])
-        self.assertEqual(by_id["factorio"]["failure_reason"], "query_mod_path_bespoke")
+        self.assertEqual(by_id["factorio"]["result"], "pass")
+        self.assertEqual(by_id["galacticcivilizations3"]["failure_reason"], "query_mod_path_bespoke")
+        self.assertEqual(by_id["microsoftflightsimulator"]["failure_reason"], "query_mod_path_bespoke")
         self.assertEqual(by_id["divinityoriginalsin2"]["result"], "pass")
         self.assertEqual(by_id["dragonage2"]["result"], "pass")
         self.assertEqual(by_id["starfield"]["failure_reason"], "stub_only_no_executable")
