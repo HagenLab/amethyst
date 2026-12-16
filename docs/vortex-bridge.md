@@ -12,7 +12,7 @@ generic Amethyst custom-game definition (`games.custom.save.plan/start`).
 
 | Piece | Location |
 | --- | --- |
-| Recording shim + generator (Node ≥18, no deps) | `tools/vortex-shim/` (`shim.js`, `generate.js` — also its own `--run-one` child entry point — `schema.json`, `vortex-games.pin.json`, `community-extensions.pin.json`) |
+| Recording shim + generator (Node ≥18, no deps; `typescript` only for TypeScript community extensions) | `tools/vortex-shim/` (`shim.js`, `generate.js` — also its own `--run-one` child entry point — `build-community.js`, `schema.json`, `vortex-games.pin.json`, `community-extensions.pin.json`) |
 | Committed manifests (86 games + `index.json`) | `src/Utils/games/vortex_manifests/` |
 | Runtime adapter | `src/Utils/games/vortex_adapter.py` |
 | Adapter selftest | `src/Utils/games/_vortex_adapter_selftest.py` |
@@ -33,9 +33,14 @@ opaque is recorded in the manifest's `bespoke` list, never translated.
 extensions record successfully (none `failed`). `community-extensions.pin.json`
 adds Nexus community extensions that Vortex supports but vortex-games does
 not ship — currently ChemBoy1's GPL-3 `game-deusex`
-(`ChemGuy1611/ChemBoy1-Vortex-Games@4344eeca…`, Nexus site mod 1462) — for
-**86** manifests. The adapter then produces a validated generic custom
-definition for **61** games. The other 25 are flagged, not guessed:
+(`ChemGuy1611/ChemBoy1-Vortex-Games@4344eeca…`, Nexus site mod 1462) — or
+ships only as a `registerGameStub` placeholder: Nexus Mods' GPL-3
+`game-palworld` (`Nexus-Mods/game-palworld@16850505…`, Nexus site mod 770,
+TypeScript, transpiled by `build-community.js` with the pinned
+`typescript@4.9.5`) replaces the vortex-games stub
+(`replaces_vortex_games_stub`) — for **86** manifests. The adapter then
+produces a validated generic custom definition for **62** games. The other
+24 are flagged, not guessed:
 
 - **16 games — `query_mod_path_bespoke`**: `queryModPath()` points at a
   Documents/app-data folder outside the game dir (Baldur's Gate 3, TESO,
@@ -137,17 +142,41 @@ binary next to game folders (`System/…` + `d3d9.dll`) lands in `System/`
 here, where Vortex's root installer would leave it at the game root; Deus
 Ex loads binaries only from `System/`, so this is the working placement.
 
+**Palworld** (Steam 1623730) follows the same pattern from Nexus Mods' own
+extension (`Nexus-Mods/game-palworld`, GPL-3, pinned in
+`community-extensions.pin.json`; the vortex-games entry is only a stub).
+`definition_for_game("palworld")` yields `exe_name Palworld.exe` (alt
+`gamelaunchhelper.exe`, Xbox), `deploy_type ue5` with `mod_data_path Pal`,
+`nexus_game_domain palworld`. The Palworld handler rebases the recorded
+mod-type folders under `Pal/`: `Content/Paks/~mods` for pak mods,
+`Content/Paks/LogicMods` for blueprint mods, and `Binaries/Win64/ue4ss` for
+UE4SS Lua/C++ mods under `Mods/<name>`. It ports the `palworld-ue4ss`,
+`palworld-lua-installer`/`palworld-cppmod-installer` and `palworld-root-mod`
+installers as routing rules plus a `Pal` strip prefix. Not ported:
+`setup()`'s UE4SS / UnrealPakTool auto-download (install UE4SS as a mod),
+pak-inspection blueprint detection (the UE5 deploy's own LogicMods grouping
+applies), PalSchema submodule renaming, and root mods shipping the
+install-level `Engine/` or `Resources/` folders.
+
 ## Regenerate / CI
 
 ```sh
 PIN=$(python3 -c "import json;print(json.load(open('tools/vortex-shim/vortex-games.pin.json'))['commit'])")
 curl -sL "https://github.com/Nexus-Mods/vortex-games/archive/$PIN.tar.gz" | tar xz -C /tmp
-# Community extensions: only the pinned files, at the pinned commit.
+# Community extensions: only the pinned files, at each entry's pinned commit
+# (entry repo/commit, else the pin file's defaults; files under <dir>/ unless
+# repo_subdir is set). Same commands as the CI workflow.
 CPIN=tools/vortex-shim/community-extensions.pin.json
-jq -r '.extensions[] | .dir as $d | .files[] | "\($d)/\(.)"' "$CPIN" | while IFS= read -r f; do
-  mkdir -p "/tmp/vortex-community/$(dirname "$f")"
-  curl -fsSL "https://raw.githubusercontent.com/$(jq -r .repo "$CPIN")/$(jq -r .commit "$CPIN")/$f" -o "/tmp/vortex-community/$f"
-done
+jq -r '. as $p | .extensions[] | (.repo // $p.repo) as $r | (.commit // $p.commit) as $c
+       | .dir as $d | (.repo_subdir // $d) as $sub | (if $sub == "" then "" else "\($sub)/" end) as $pre
+       | .files[] | "\($r) \($c) \($d) \($pre)\(.) \(.)"' "$CPIN" |
+  while read -r repo sha dir src f; do
+    mkdir -p "/tmp/vortex-community/$dir/$(dirname "$f")"
+    curl -fsSL "https://raw.githubusercontent.com/$repo/$sha/$src" -o "/tmp/vortex-community/$dir/$f"
+  done
+# TypeScript entries (game-palworld): transpile with the pinned typescript.
+npm install --no-save --no-audit --no-fund --ignore-scripts --prefix /tmp/tsc typescript@4.9.5
+node tools/vortex-shim/build-community.js /tmp/vortex-community /tmp/tsc/node_modules/typescript
 node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN --community-source /tmp/vortex-community          # rewrite manifests
 node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN --community-source /tmp/vortex-community --check  # CI mode
 PYTHONPATH=src python3 -m Utils.games._vortex_adapter_selftest  # includes schema.json validation

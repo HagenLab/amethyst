@@ -59,20 +59,33 @@ jobs:
           curl -sL "https://github.com/Nexus-Mods/vortex-games/archive/$PIN.tar.gz" | tar xz -C /tmp
           test -d "/tmp/vortex-games-$PIN"
 
-      # Community extensions (e.g. ChemBoy1's game-deusex) live in a large
-      # repo, so fetch only the pinned files at the pinned commit.
+      # Community extensions (e.g. ChemBoy1's game-deusex, Nexus-Mods'
+      # game-palworld) are fetched file by file at each entry's pinned
+      # commit (an entry's own repo/commit, else the pin file's defaults).
+      # Files live under <dir>/ in the repo unless the entry sets
+      # repo_subdir ("" = repo root, e.g. the standalone game-palworld).
       - name: Fetch pinned community extensions
         run: |
           PIN_FILE=tools/vortex-shim/community-extensions.pin.json
-          REPO=$(jq -r .repo "$PIN_FILE")
-          SHA=$(jq -r .commit "$PIN_FILE")
           COMMUNITY=/tmp/vortex-community
-          jq -r '.extensions[] | .dir as $d | .files[] | "\($d)/\(.)"' "$PIN_FILE" |
-            while IFS= read -r f; do
-              mkdir -p "$COMMUNITY/$(dirname "$f")"
-              curl -fsSL "https://raw.githubusercontent.com/$REPO/$SHA/$f" -o "$COMMUNITY/$f"
+          jq -r '. as $p | .extensions[] | (.repo // $p.repo) as $r | (.commit // $p.commit) as $c
+                 | .dir as $d | (.repo_subdir // $d) as $sub | (if $sub == "" then "" else "\($sub)/" end) as $pre
+                 | .files[] | "\($r) \($c) \($d) \($pre)\(.) \(.)"' "$PIN_FILE" |
+            while read -r repo sha dir src f; do
+              mkdir -p "$COMMUNITY/$dir/$(dirname "$f")"
+              curl -fsSL "https://raw.githubusercontent.com/$repo/$sha/$src" -o "$COMMUNITY/$dir/$f"
             done
           echo "COMMUNITY=$COMMUNITY" >> "$GITHUB_ENV"
+
+      # TypeScript community extensions (game-palworld) are transpiled with
+      # the pinned typescript version before recording.
+      - name: Build TypeScript community extensions
+        run: |
+          TSV=$(jq -r '[.extensions[] | .build.typescript // empty] | unique | if length > 1 then error("one typescript version per pin file") else (.[0] // "") end' tools/vortex-shim/community-extensions.pin.json)
+          if [ -n "$TSV" ]; then
+            npm install --no-save --no-audit --no-fund --ignore-scripts --prefix /tmp/tsc "typescript@$TSV"
+            node tools/vortex-shim/build-community.js "$COMMUNITY" /tmp/tsc/node_modules/typescript
+          fi
 
       - name: Committed manifests match a fresh recording (--check)
         run: node tools/vortex-shim/generate.js --source "/tmp/vortex-games-$PIN" --community-source "$COMMUNITY" --check

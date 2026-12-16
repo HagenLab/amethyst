@@ -15,6 +15,11 @@
  * are not in vortex-games, e.g. ChemBoy1's game-deusex), fetched file by
  * file at that pin's commit. It is required for a full (unfiltered) run so
  * the index and the stale-manifest check always cover every pinned game.
+ * An entry may carry its own repo/commit/copyright (e.g. Nexus-Mods'
+ * game-palworld); `replaces_vortex_games_stub` lets it supersede the
+ * vortex-games registerGameStub placeholder of the same dir, and `build`
+ * entries (TypeScript sources) must first be transpiled by
+ * build-community.js.
  *
  * `--check` regenerates in memory and diffs against the committed manifests
  * (exit 1 on drift) — this is what CI runs so committed manifests can never
@@ -47,12 +52,42 @@ const ATTRIBUTION = {
     'extension code; this manifest keeps that attribution. See LICENSE.',
 };
 
-function communityAttribution(pin) {
+function communityAttribution(copyright) {
   return {
     license: 'GPL-3.0-only',
-    copyright: `${pin.copyright} (Nexus community Vortex extension)`,
+    copyright: `${copyright} (Nexus community Vortex extension)`,
     notice: ATTRIBUTION.notice,
   };
+}
+
+// Per-extension pin metadata: an entry's own repo/commit/copyright, else
+// the pin file's top-level defaults.
+function communityMetaFor(pinFile, ext) {
+  return {
+    repo: ext.repo || pinFile.repo,
+    commit: ext.commit || pinFile.commit,
+    attribution: communityAttribution(ext.copyright || pinFile.copyright),
+    entry: ext.entry || null,
+    build: ext.build
+      ? `typescript ${ext.build.typescript} transpileModule (build-community.js, ${ext.build.tsconfig} options)`
+      : null,
+  };
+}
+
+// One index entry per pinned (repo, commit), in pin-file order.
+function communitySources(pinFile, exts) {
+  const out = [];
+  for (const ext of exts) {
+    const repo = ext.repo || pinFile.repo;
+    const commit = ext.commit || pinFile.commit;
+    let src = out.find((c) => c.repo === repo && c.commit === commit);
+    if (!src) {
+      src = { repo, commit, license: 'GPL-3.0-only', extension_dirs: [] };
+      out.push(src);
+    }
+    src.extension_dirs.push(ext.dir);
+  }
+  return out;
 }
 
 function parseArgs(argv) {
@@ -124,29 +159,35 @@ function main() {
   const pin = JSON.parse(fs.readFileSync(pinPath, 'utf8'));
   const commit = args.pin || pin.commit;
   const communityPin = JSON.parse(fs.readFileSync(communityPinPath, 'utf8'));
-  const communityDirs = (communityPin.extensions || []).map((e) => e.dir);
+  const communityExts = communityPin.extensions || [];
+  const communityDirs = communityExts.map((e) => e.dir);
+  const sources = communitySources(communityPin, communityExts);
   if (communityDirs.length && !args.community && !args.only) {
-    process.stderr.write(`generate.js: --community-source <dir> is required for a full run (${communityPin.repo}@${communityPin.commit}: ${communityDirs.join(', ')})\n`);
+    process.stderr.write(`generate.js: --community-source <dir> is required for a full run (${sources.map((c) => `${c.repo}@${c.commit}: ${c.extension_dirs.join(', ')}`).join('; ')})\n`);
     process.exit(2);
   }
   // [extension dir, source root, pin metadata]
-  const jobs = fs.readdirSync(args.source)
+  let jobs = fs.readdirSync(args.source)
     .filter((d) => d.startsWith('game-') && fs.existsSync(path.join(args.source, d, 'index.js')))
     .map((d) => [d, args.source, { repo: pin.repo, commit, attribution: ATTRIBUTION }]);
+  // A community entry that replaces a vortex-games registerGameStub
+  // placeholder supersedes it, also in filtered runs (so `--only palworld`
+  // never rewrites the real manifest from the stub).
+  for (const ext of communityExts) {
+    if (ext.replaces_vortex_games_stub) jobs = jobs.filter(([d]) => d !== ext.dir);
+  }
   if (args.community) {
-    const communityMeta = {
-      repo: communityPin.repo, commit: communityPin.commit, attribution: communityAttribution(communityPin),
-    };
-    for (const d of communityDirs) {
+    for (const ext of communityExts) {
+      const d = ext.dir;
       if (!fs.existsSync(path.join(args.community, d, 'index.js'))) {
-        process.stderr.write(`generate.js: ${d}/index.js missing under --community-source ${args.community}\n`);
+        process.stderr.write(`generate.js: ${d}/index.js missing under --community-source ${args.community}${ext.build ? ' (run build-community.js first)' : ''}\n`);
         process.exit(2);
       }
       if (jobs.some(([existing]) => existing === d)) {
-        process.stderr.write(`generate.js: ${d} is in both vortex-games and the community pin; drop it from community-extensions.pin.json\n`);
+        process.stderr.write(`generate.js: ${d} is in both vortex-games and the community pin; drop it from community-extensions.pin.json or set replaces_vortex_games_stub\n`);
         process.exit(2);
       }
-      jobs.push([d, args.community, communityMeta]);
+      jobs.push([d, args.community, communityMetaFor(communityPin, ext)]);
     }
   }
   jobs.sort((a, b) => a[0].localeCompare(b[0]));
@@ -166,7 +207,8 @@ function main() {
         repo: meta.repo,
         commit: meta.commit,
         extension_dir: dir,
-        extension_file: 'index.js',
+        extension_file: meta.entry || 'index.js',
+        ...(meta.build ? { build: meta.build } : {}),
         info_name: info && info.name ? info.name : null,
         info_version: info && info.version ? info.version : null,
         info_author: info && info.author ? info.author : null,
@@ -208,9 +250,7 @@ function main() {
     schema_version: 1,
     generated_by: 'tools/vortex-shim/generate.js (recording Vortex-API shim, Node)',
     source: { repo: pin.repo, commit, license: 'GPL-3.0-only' },
-    community_sources: communityDirs.length
-      ? [{ repo: communityPin.repo, commit: communityPin.commit, license: 'GPL-3.0-only', extension_dirs: communityDirs }]
-      : [],
+    community_sources: sources,
     attribution: ATTRIBUTION.notice,
     game_count: indexEntries.length,
     games: indexEntries,
@@ -242,7 +282,7 @@ function main() {
       }
     }
     if (drift) { process.stderr.write(`generate.js --check: ${drift} drifted file(s)\n`); process.exit(1); }
-    process.stderr.write(`generate.js --check: ${generated.size} manifests in sync with ${commit}${args.community ? ` + ${communityPin.repo}@${communityPin.commit}` : ''}\n`);
+    process.stderr.write(`generate.js --check: ${generated.size} manifests in sync with ${commit}${args.community ? sources.map((c) => ` + ${c.repo}@${c.commit}`).join('') : ''}\n`);
     return;
   }
 
