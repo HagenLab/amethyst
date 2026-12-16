@@ -633,13 +633,19 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         return {}
 
     def _mod_folder_subdirs(self, profile_dir: Path, entries=None,
-                            log_fn=None) -> dict[str, str]:
+                            raw_mods=None, log_fn=None) -> dict[str, str]:
         if not self.mod_folder_per_mod:
             return {}
         if entries is None:
             entries = read_modlist(profile_dir / "modlist.txt")
+        if raw_mods is None:
+            sep_deploy = load_separator_deploy_paths(profile_dir)
+            raw_mods = expand_separator_raw_deploy(sep_deploy, entries) if sep_deploy else ()
         from Utils.games.custom_definitions import per_mod_folder_subdirs
-        return per_mod_folder_subdirs(entries, log_fn=log_fn)
+        subdirs = per_mod_folder_subdirs(entries, log_fn=log_fn)
+        for mod_name in raw_mods or ():
+            subdirs.pop(mod_name, None)
+        return subdirs
 
     def _vfs_per_mod_subdirs(self, profile_dir: Path, staging: Path,
                              log_fn=None) -> dict[str, str]:
@@ -823,7 +829,7 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         per_mod_modes = expand_separator_link_modes(_sep_deploy, _sep_entries) or None
         per_mod_raw = expand_separator_raw_deploy(_sep_deploy, _sep_entries) or None
         per_mod_subdirs = self._mod_folder_subdirs(
-            profile_dir, entries, log_fn=_log) or None
+            profile_dir, entries, raw_mods=per_mod_raw or (), log_fn=_log) or None
 
         custom_rules = self.effective_custom_routing_rules
         custom_exclude: set[str] = set()
@@ -976,7 +982,7 @@ class RootCustomGame(StandardCustomGame):
         per_mod_modes = expand_separator_link_modes(_sep_deploy, _sep_entries) or None
         per_mod_raw = expand_separator_raw_deploy(_sep_deploy, _sep_entries) or None
         per_mod_subdirs = self._mod_folder_subdirs(
-            profile_dir, entries, log_fn=_log) or None
+            profile_dir, entries, raw_mods=per_mod_raw or (), log_fn=_log) or None
 
         projected = bool(getattr(
             self, "root_deploy_uses_filegraph_destinations", False))

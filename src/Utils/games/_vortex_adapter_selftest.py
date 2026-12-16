@@ -1418,6 +1418,11 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(sr["deploy_type"], "standard")
         self.assertEqual(sr["mod_data_path"], "Shadowrun_Data/StreamingAssets/ContentPacks")
 
+        poe2 = definition_for_game("pillarsofeternity2")["definition"]
+        self.assertTrue(poe2["mod_folder_per_mod"])
+        self.assertEqual(poe2["deploy_type"], "standard")
+        self.assertEqual(poe2["mod_data_path"], "PillarsOfEternityII_Data/override")
+
         std_false = manifest_to_definition(
             self._merge_mods_manifest(merge_mods=False, mod_path="Mods", game_id="std_false")
         )["definition"]
@@ -1466,7 +1471,10 @@ class VortexAdapterSelfTest(unittest.TestCase):
             if custom_deploy:
                 from Utils.profiles.state import write_separator_deploy_paths
                 resolved_custom = {
-                    sep: {**spec, "path": str(root / spec["path"])}
+                    sep: (
+                        {**spec, "path": str(root / spec["path"])}
+                        if spec.get("path") else dict(spec)
+                    )
                     for sep, spec in custom_deploy.items()
                 }
                 write_separator_deploy_paths(profile_dir, resolved_custom)
@@ -1496,6 +1504,7 @@ class VortexAdapterSelfTest(unittest.TestCase):
             "PackB": ["PackB/project.cpack.bytes"],
             "PackDisabled": ["project.cpack.bytes"],
             "CustomMod": ["override.bytes"],
+            "RawMod": ["raw.bytes"],
             "../escape": ["bad.bytes"],
         }
         modlist = (
@@ -1504,12 +1513,17 @@ class VortexAdapterSelfTest(unittest.TestCase):
             "-PackDisabled\n"
             "-CustomSep_separator\n"
             "+CustomMod\n"
+            "-RawSep_separator\n"
+            "+RawMod\n"
             "+[Overwrite]\n"
             "+../escape\n"
         )
         adapter, routes = self._adapter_routes_for_mods(
             sr_defn, mod_files, modlist,
-            custom_deploy={"CustomSep_separator": {"path": "CustomDest"}},
+            custom_deploy={
+                "CustomSep_separator": {"path": "CustomDest"},
+                "RawSep_separator": {"raw": True},
+            },
         )
         self.assertEqual(
             routes["PackA"]["project.cpack.bytes"],
@@ -1523,7 +1537,7 @@ class VortexAdapterSelfTest(unittest.TestCase):
             routes["PackB"]["packb/project.cpack.bytes"],
             ["Shadowrun_Data/StreamingAssets/ContentPacks/PackB/project.cpack.bytes"],
         )
-        # Disabled, explicit separator destination, special and unsafe names stay un-namespaced.
+        # Disabled, explicit separator destination, raw deploy, special and unsafe names stay un-namespaced.
         self.assertEqual(
             routes["PackDisabled"]["project.cpack.bytes"],
             ["Shadowrun_Data/StreamingAssets/ContentPacks/project.cpack.bytes"],
@@ -1534,6 +1548,14 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(
             routes["CustomMod"]["override.bytes"],
             ["Shadowrun_Data/StreamingAssets/ContentPacks/override.bytes"],
+        )
+        self.assertEqual(
+            routes["RawMod"]["raw.bytes"],
+            ["Shadowrun_Data/StreamingAssets/ContentPacks/raw.bytes"],
+        )
+        self.assertNotIn(
+            "RawMod",
+            adapter.game._mod_folder_subdirs(adapter.profile_dir),
         )
 
         # Default (merge_mods: true) keeps flat mod_data_path deployment.
@@ -1644,11 +1666,15 @@ class VortexAdapterSelfTest(unittest.TestCase):
                         finish(success=True)
 
             def run_restore():
+                import threading
                 with mock.patch.object(type(game), "get_profile_root", return_value=profile_root), \
                         mock.patch.object(type(game), "get_effective_filemap_path", return_value=profile_root / "filemap.txt"), \
                         mock.patch.object(type(game), "get_effective_mod_staging_path", return_value=staging), \
                         mock.patch.object(type(game), "get_effective_overwrite_path", return_value=overwrite):
                     game.restore()
+                for thread in threading.enumerate():
+                    if thread.name == "mm-restore-trash":
+                        thread.join(timeout=5.0)
 
             def snapshot_tree(*, include_core: bool = True):
                 return {
