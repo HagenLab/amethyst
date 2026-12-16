@@ -423,7 +423,7 @@ class VortexAdapterSelfTest(unittest.TestCase):
         if jsonschema is not None:
             validator = jsonschema.Draft202012Validator(definition_schema())
             for row in report["rows"]:
-                if row["result"] != "fail":
+                if not row["failure_reason"]:
                     validator.validate(definition_for_game(row["game_id"])["definition"])
 
         md = format_markdown(report)
@@ -431,6 +431,55 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertIn("Bespoke Documents / non-game-folder group", md)
         for row in report["rows"]:
             self.assertIn(f"`{row['game_id']}`", md)
+
+    def test_native_handler_classification(self):
+        from Utils.games._vortex_coverage import (
+            NATIVE_RESULT,
+            collect_coverage,
+            format_markdown,
+            match_native_handler,
+        )
+
+        handlers = [
+            {"handler_id": "re2", "name": "Resident Evil 2", "steam_app_ids": ["883710"]},
+            {"handler_id": "sf", "name": "Starfield", "steam_app_ids": ["1716740"]},
+            {"handler_id": "da", "name": "Dragon Age Origins", "steam_app_ids": ["47810", "17450x"]},
+        ]
+        # Steam app id wins, including an alternate id, and shows its match kind.
+        hit = match_native_handler(["883710"], "Something Else", handlers)
+        self.assertEqual((hit["match"], [h["handler_id"] for h in hit["handlers"]]),
+                         ("steam_app_id", ["re2"]))
+        # Exact case-insensitive name only when the manifest has no Steam id.
+        hit = match_native_handler([], "STARFIELD", handlers)
+        self.assertEqual((hit["match"], [h["handler_id"] for h in hit["handlers"]]),
+                         ("name", ["sf"]))
+        # A remaster must not match its original; no fuzzy matching.
+        self.assertEqual(match_native_handler([], "Resident Evil 2 (2019)", handlers)["match"], "none")
+        # A manifest with Steam ids never falls back to its name.
+        self.assertEqual(match_native_handler(["17450"], "Dragon Age Origins", handlers)["match"], "none")
+
+        report = collect_coverage()
+        counts = report["counts"]
+        by_id = {row["game_id"]: row for row in report["rows"]}
+        # Native-covered games keep their adapter failure reason.
+        starfield = by_id["starfield"]
+        self.assertEqual(starfield["result"], NATIVE_RESULT)
+        self.assertEqual(starfield["failure_reason"], "stub_only_no_executable")
+        self.assertEqual(starfield["native_match"], "name")
+        self.assertEqual(by_id["baldursgate3"]["native_match"], "steam_app_id")
+        # The manifest's remaster-style names must not match the original handlers.
+        self.assertEqual(by_id["residentevil22019"]["result"], "fail")
+        self.assertEqual(by_id["residentevil22019"]["native_handlers"], [])
+        # Adapter passes are never relabelled; the three totals partition all rows.
+        self.assertEqual(by_id["vampirebloodlines"]["result"], "pass-with-bespoke-handler")
+        self.assertEqual(
+            counts["passing_total"] + counts["covered_by_native_handler"] + counts["not_covered"],
+            report["total"],
+        )
+        self.assertEqual(counts["fail"], counts["covered_by_native_handler"] + counts["not_covered"])
+        md = format_markdown(report)
+        self.assertIn("| Native handler |", md)
+        self.assertIn(f"### Not covered ({counts['not_covered']})", md)
 
 
 if __name__ == "__main__":
