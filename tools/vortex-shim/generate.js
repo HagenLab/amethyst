@@ -68,6 +68,7 @@ function communityMetaFor(pinFile, ext) {
     commit: ext.commit || pinFile.commit,
     attribution: communityAttribution(ext.copyright || pinFile.copyright),
     entry: ext.entry || null,
+    nexus_extension: ext.nexus_extension || null,
     build: ext.build
       ? `typescript ${ext.build.typescript} transpileModule (build-community.js, ${ext.build.tsconfig} options)`
       : null,
@@ -173,8 +174,19 @@ function main() {
   // A community entry that replaces a vortex-games registerGameStub
   // placeholder supersedes it, also in filtered runs (so `--only palworld`
   // never rewrites the real manifest from the stub).
+  // `true` names the stub of the same dir; a string names a differently
+  // named vortex-games dir (ChemBoy1's game-devilmaycry5 replaces the
+  // game-dmc5 stub). Only a registerGameStub placeholder may be replaced; a
+  // misnamed dir replaces nothing and then trips the duplicate game id check.
   for (const ext of communityExts) {
-    if (ext.replaces_vortex_games_stub) jobs = jobs.filter(([d]) => d !== ext.dir);
+    const stubDir = ext.replaces_vortex_games_stub === true ? ext.dir : ext.replaces_vortex_games_stub;
+    if (!stubDir) continue;
+    const stubIndex = path.join(args.source, stubDir, 'index.js');
+    if (fs.existsSync(stubIndex) && !/registerGameStub\s*\(/.test(fs.readFileSync(stubIndex, 'utf8'))) {
+      process.stderr.write(`generate.js: ${ext.dir} replaces_vortex_games_stub ${stubDir}, which is not a vortex-games registerGameStub extension\n`);
+      process.exit(2);
+    }
+    jobs = jobs.filter(([d]) => d !== stubDir);
   }
   if (args.community) {
     for (const ext of communityExts) {
@@ -194,6 +206,7 @@ function main() {
   const selected = jobs.filter(([d]) => !args.only || d.includes(args.only));
 
   const generated = new Map(); // gameId or dir -> manifest object
+  const generatedFrom = new Map(); // manifest file -> extension dir
   const indexEntries = [];
   for (const [dir, root, meta] of selected) {
     const extDir = path.join(root, dir);
@@ -212,6 +225,7 @@ function main() {
         info_name: info && info.name ? info.name : null,
         info_version: info && info.version ? info.version : null,
         info_author: info && info.author ? info.author : null,
+        ...(meta.nexus_extension ? { nexus_extension: meta.nexus_extension } : {}),
       },
       attribution: meta.attribution,
       status: rec.status || 'failed',
@@ -229,6 +243,14 @@ function main() {
       bespoke: rec.bespoke || [],
     };
     const fileName = `${gameId}.json`;
+    // One manifest per game id: a second extension registering the same id
+    // (e.g. a community re-implementation of a vortex-games game) would
+    // silently overwrite the first. The pin decides instead.
+    if (generatedFrom.has(fileName)) {
+      process.stderr.write(`generate.js: game id ${gameId} is registered by both ${generatedFrom.get(fileName)} and ${dir}; add one of them to community-extensions.pin.json "skipped" (dir -> reason)\n`);
+      process.exit(2);
+    }
+    generatedFrom.set(fileName, dir);
     generated.set(fileName, manifest);
     indexEntries.push({
       game_id: gameId,

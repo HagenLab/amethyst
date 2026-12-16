@@ -363,15 +363,117 @@ class VortexAdapterSelfTest(unittest.TestCase):
             "Binaries/Win64/dwmapi.dll", "Binaries/Win64/ue4ss/UE4SS-settings.ini",
             "Binaries/Win64/ue4ss/UE4SS.dll"])
 
+    # Pinned vortex-games (84 game-* dirs, minus the dmc5/re2remake/
+    # re3remake/palworld registerGameStub placeholders replaced by community
+    # extensions) + every ChemBoy1 game-* extension + the standalone
+    # Nexus-Mods extension repos in community-extensions.pin.json.
+    MANIFEST_COUNT = 390
+
     def test_every_manifest_loads_and_index_matches_files(self):
         index = load_index()
-        self.assertEqual(index["game_count"], 86)
-        self.assertEqual(len(index["games"]), 86)
+        self.assertEqual(index["game_count"], self.MANIFEST_COUNT)
+        self.assertEqual(len(index["games"]), self.MANIFEST_COUNT)
+        self.assertGreaterEqual(index["game_count"], 250)
+        self.assertEqual(len({e["game_id"] for e in index["games"]}), self.MANIFEST_COUNT)
         for entry in index["games"]:
             manifest = load_manifest(entry["game_id"])
             self.assertEqual(manifest["source"]["extension_dir"], entry["extension_dir"])
             self.assertTrue(manifest["attribution"]["notice"])
             self.assertIn("GPL-3", manifest["attribution"]["license"])
+
+    def test_community_manifests_keep_source_and_attribution(self):
+        # Every community manifest names its pinned repo/commit, the GPL-3
+        # license, its copyright holder and the extension's info.json author.
+        pin_path = (Path(__file__).resolve().parents[3] / "tools" / "vortex-shim"
+                    / "community-extensions.pin.json")
+        if not pin_path.is_file():
+            self.skipTest("source tree not available (installed manifests only)")
+        pin = json.loads(pin_path.read_text(encoding="utf-8"))
+        by_dir = {e["dir"]: e for e in pin["extensions"]}
+        index = load_index()
+        community = [e for e in index["games"] if e["extension_dir"] in by_dir
+                     and e.get("source_repo")]
+        self.assertEqual(len(community), len(by_dir))
+        chemboy = [e for e in community if e["source_repo"] == pin["repo"]]
+        self.assertGreaterEqual(len(chemboy), 300)
+        for entry in community:
+            with self.subTest(game_id=entry["game_id"]):
+                ext = by_dir[entry["extension_dir"]]
+                manifest = load_manifest(entry["game_id"])
+                source = manifest["source"]
+                self.assertEqual(source["repo"], ext.get("repo", pin["repo"]))
+                self.assertEqual(source["commit"], ext.get("commit", pin["commit"]))
+                self.assertEqual(source.get("nexus_extension"), ext.get("nexus_extension"))
+                self.assertEqual(manifest["attribution"]["license"], "GPL-3.0-only")
+                self.assertIn(ext.get("copyright", pin["copyright"]),
+                              manifest["attribution"]["copyright"])
+                if source["repo"] == pin["repo"]:
+                    self.assertIn("ChemBoy1", source["info_author"])
+        sources = {(s["repo"], s["commit"]) for s in index["community_sources"]}
+        self.assertIn((pin["repo"], pin["commit"]), sources)
+
+    def test_community_extensions_replace_vortex_games_stubs(self):
+        # vortex-games' game-dmc5/re2remake/re3remake are registerGameStub
+        # placeholders; ChemBoy1's real extensions replace them.
+        for game_id, dir_ in (("devilmaycry5", "game-devilmaycry5"),
+                              ("residentevil22019", "game-residentevil22019"),
+                              ("residentevil32020", "game-residentevil32020")):
+            with self.subTest(game_id=game_id):
+                manifest = load_manifest(game_id)
+                self.assertEqual(manifest["source"]["repo"], "ChemGuy1611/ChemBoy1-Vortex-Games")
+                self.assertEqual(manifest["source"]["extension_dir"], dir_)
+                self.assertFalse(manifest["game"]["stub_only"])
+                defn = definition_for_game(game_id)["definition"]
+                self.assertTrue(defn["exe_name"].lower().endswith(".exe"))
+                self.assertTrue(defn["steam_id"])
+
+    def test_template_placeholder_executable_refused(self):
+        # Extensions published from ChemBoy1's template with XXX still in
+        # place have no executable to match: refused, not guessed.
+        for game_id in ("armoredcore6firesofrubicon", "xcom"):
+            with self.subTest(game_id=game_id):
+                with self.assertRaises(VortexAdapterError) as ctx:
+                    definition_for_game(game_id)
+                self.assertEqual(ctx.exception.reason, "executable_placeholder")
+        manifest = json.loads(json.dumps(load_manifest("alienisolation")))
+        manifest["game"]["executable"]["value"] = "Binaries/XXX.exe"
+        with self.assertRaises(VortexAdapterError) as ctx:
+            manifest_to_definition(manifest)
+        self.assertEqual(ctx.exception.reason, "executable_placeholder")
+        # Not a placeholder: XXX only as part of a name.
+        manifest["game"]["executable"]["value"] = "XXXGame.exe"
+        self.assertEqual(manifest_to_definition(manifest)["definition"]["exe_name"], "XXXGame.exe")
+
+    def test_placeholder_mod_type_destination_skipped(self):
+        manifest = json.loads(json.dumps(load_manifest("alienisolation")))
+        manifest["mod_types"] = [
+            {"id": "ph", "supported_for_game": True,
+             "path": {"status": "recorded", "value": "XXX/CookedPC"}},
+            {"id": "real", "supported_for_game": True,
+             "path": {"status": "recorded", "value": "Data/Mods"}},
+        ]
+        result = manifest_to_definition(manifest)
+        self.assertEqual(result["definition"]["vortex_mod_types"], {"real": {"dest": "Data/Mods"}})
+        self.assertTrue(any(w.startswith("mod_type_skipped:ph") for w in result["warnings"]))
+
+    def test_shared_xbox_launcher_is_never_an_exe_alt(self):
+        # Node-fs probing (virtualized by the shim) harvests the Xbox build's
+        # gamelaunchhelper.exe; it identifies no game, so it is dropped while
+        # real store variants stay alternates.
+        manifest = load_manifest("alienisolation")
+        self.assertIn("gamelaunchhelper.exe", manifest["game"]["executable"]["alternates"])
+        result = definition_for_game("alienisolation")
+        self.assertEqual(result["definition"]["exe_name"], "AI.exe")
+        self.assertEqual(result["definition"].get("exe_name_alts", []), [])
+        self.assertTrue(any(w.startswith("exe_alt_skipped:gamelaunchhelper.exe")
+                            for w in result["warnings"]))
+        plague = definition_for_game("aplaguetalerequiem")["definition"]
+        self.assertEqual(plague["exe_name_alts"], ["APT2_WinStore.x64.Submission.exe"])
+        borderlands = definition_for_game("borderlands")["definition"]
+        self.assertIn("Binaries/Win64/BorderlandsGOTY.exe", borderlands["exe_name_alts"])
+        manifest = json.loads(json.dumps(manifest))
+        manifest["game"]["executable"]["alternates"] = ["Sub/GameLaunchHelper.exe", "AI_Epic.exe"]
+        self.assertEqual(manifest_to_definition(manifest)["definition"]["exe_name_alts"], ["AI_Epic.exe"])
 
     def test_manifests_validate_against_committed_schema(self):
         # tools/vortex-shim/schema.json is the contract; CI installs
@@ -768,11 +870,15 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertIn("deusex", ok)
         self.assertIn("palworld", ok)
         self.assertIn("starfield", skipped)
-        # Oblivion Remastered has no extension in the pinned vortex-games
-        # tree (game-oblivion is the classic, Steam 22330); Amethyst ships a
-        # native handler for Remastered, so it must not appear here at all.
-        self.assertNotIn("oblivionremastered", ok)
-        self.assertNotIn("oblivionremastered", skipped)
+        # Oblivion Remastered comes from the standalone Nexus-Mods/
+        # game-oblivionremastered extension (game-oblivion in vortex-games is
+        # the classic, Steam 22330); it adapts alongside the native handler.
+        self.assertIn("oblivionremastered", ok)
+        obr = load_manifest("oblivionremastered")
+        self.assertEqual(obr["source"]["repo"], "Nexus-Mods/game-oblivionremastered")
+        self.assertEqual(obr["game"]["steam_app_ids"], ["2623190"])
+        self.assertEqual(load_manifest("oblivion")["game"]["steam_app_ids"], ["22330"])
+        self.assertEqual(skipped["xcom"], "executable_placeholder")
 
     def test_executable_variants_become_alts_with_steam_primary(self):
         # fs-dependent executable() probes: Steam/default variant is the
@@ -852,21 +958,25 @@ class VortexAdapterSelfTest(unittest.TestCase):
 
         report = collect_coverage()
         counts = report["counts"]
-        self.assertEqual(report["total"], 86)
-        # 16 -> 2 query_mod_path_bespoke + 1 whole-user-folder refusal:
-        # known_folder fixed the 8 games in KNOWN_FOLDER_GAMES plus the 4
-        # with native handlers (baldursgate3, dragonage, thesims3,
-        # thesims4); platform_known_folder adapts factorio (Proton build);
-        # neverwinter2 is refused (whole Documents/NWN2 folder);
-        # galacticcivilizations3 and microsoftflightsimulator stay bespoke.
-        self.assertEqual(counts["pass"], 72)
+        self.assertEqual(report["total"], self.MANIFEST_COUNT)
+        # vortex-games (86 -> 75 passes): known_folder fixed the 8 games in
+        # KNOWN_FOLDER_GAMES plus the 4 with native handlers (baldursgate3,
+        # dragonage, thesims3, thesims4); platform_known_folder adapts
+        # factorio (Proton build); neverwinter2 is refused (whole
+        # Documents/NWN2 folder); galacticcivilizations3 and
+        # microsoftflightsimulator stay bespoke. Community extensions: the
+        # dmc5/re2/re3 stubs are replaced by ChemBoy1's real extensions;
+        # every other ChemBoy1 and standalone Nexus-Mods extension adapts
+        # except the two published with template XXX executables.
+        self.assertEqual(counts["pass"], 377)
         self.assertEqual(counts["pass_with_bespoke_handler"], 3)
-        self.assertEqual(counts["passing_total"], 75)
-        self.assertEqual(counts["fail"], 11)
+        self.assertEqual(counts["passing_total"], 380)
+        self.assertEqual(counts["fail"], 10)
         self.assertEqual(counts["fail_by_reason"], {
+            "executable_placeholder": 2,
             "query_mod_path_bespoke": 2,
             "query_mod_path_whole_user_folder": 1,
-            "stub_only_no_executable": 8,
+            "stub_only_no_executable": 5,
         })
 
         by_id = {row["game_id"]: row for row in report["rows"]}
@@ -893,7 +1003,7 @@ class VortexAdapterSelfTest(unittest.TestCase):
                     validator.validate(definition_for_game(row["game_id"])["definition"])
 
         md = format_markdown(report)
-        self.assertIn("### All manifests (86)", md)
+        self.assertIn(f"### All manifests ({self.MANIFEST_COUNT})", md)
         self.assertIn("Bespoke Documents / non-game-folder group", md)
         self.assertIn("`query_mod_path_whole_user_folder`", md)
         self.assertEqual(by_id["neverwinter2"]["failure_reason"], "query_mod_path_whole_user_folder")
@@ -960,15 +1070,21 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(starfield["failure_reason"], "stub_only_no_executable")
         self.assertEqual(starfield["native_match"], "nexus_domain")
         self.assertEqual(by_id["baldursgate3"]["native_match"], "steam_app_id")
-        # Same game, different name/Steam id: matched through the Nexus domain.
+        # The re2/re3 vortex-games stubs (no Steam id; native match through
+        # the Nexus domain) are replaced by ChemBoy1's real extensions: now
+        # adapter passes whose recorded Steam id matches the native handler.
         for game_id, handler_id in (
             ("residentevil22019", "resident_evil_2"),
             ("residentevil32020", "resident_evil_3"),
         ):
-            self.assertEqual(by_id[game_id]["result"], NATIVE_RESULT)
-            self.assertEqual(by_id[game_id]["native_match"], "nexus_domain")
+            self.assertEqual(by_id[game_id]["result"], "pass")
+            self.assertEqual(by_id[game_id]["native_match"], "steam_app_id")
             self.assertEqual([h["handler_id"] for h in by_id[game_id]["native_handlers"]], [handler_id])
-            self.assertTrue(by_id[game_id]["failure_reason"])
+            self.assertFalse(by_id[game_id]["failure_reason"])
+        # A remaining stub with a native handler keeps its failure reason.
+        cyberpunk = by_id["cyberpunk2077"]
+        self.assertEqual(cyberpunk["result"], NATIVE_RESULT)
+        self.assertEqual(cyberpunk["failure_reason"], "stub_only_no_executable")
         # Dragon Age: Origins now also adapts (Documents known folder), so it
         # is an adapter pass that still records its native-handler match.
         dao = by_id["dragonage"]

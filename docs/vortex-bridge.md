@@ -12,8 +12,8 @@ generic Amethyst custom-game definition (`games.custom.save.plan/start`).
 
 | Piece | Location |
 | --- | --- |
-| Recording shim + generator (Node ≥18, no deps; `typescript` only for TypeScript community extensions) | `tools/vortex-shim/` (`shim.js`, `generate.js` — also its own `--run-one` child entry point — `build-community.js`, `schema.json`, `vortex-games.pin.json`, `community-extensions.pin.json`) |
-| Committed manifests (86 games + `index.json`) | `src/Utils/games/vortex_manifests/` |
+| Recording shim + generator (Node ≥18, no deps; git ≥2.27 to fetch community extensions; `typescript` only for TypeScript community extensions) | `tools/vortex-shim/` (`shim.js`, `generate.js` — also its own `--run-one` child entry point — `fetch-community.js`, `build-community.js`, `schema.json`, `vortex-games.pin.json`, `community-extensions.pin.json`) |
+| Committed manifests (390 games + `index.json`) | `src/Utils/games/vortex_manifests/` |
 | Runtime adapter | `src/Utils/games/vortex_adapter.py` |
 | Adapter selftest | `src/Utils/games/_vortex_adapter_selftest.py` |
 | CI | `.github/workflows/vortex-manifests.yml` |
@@ -33,21 +33,42 @@ opaque is recorded in the manifest's `bespoke` list, never translated.
 
 ## Coverage at the pinned upstream commit
 
-`vortex-games.pin.json` pins `18bbee9b…` (2026-01-21). All **85** `game-*`
-extensions record successfully (none `failed`). `community-extensions.pin.json`
-adds Nexus community extensions that Vortex supports but vortex-games does
-not ship — currently ChemBoy1's GPL-3 `game-deusex`
-(`ChemGuy1611/ChemBoy1-Vortex-Games@4344eeca…`, Nexus site mod 1462) — or
-ships only as a `registerGameStub` placeholder: Nexus Mods' GPL-3
-`game-palworld` (`Nexus-Mods/game-palworld@16850505…`, Nexus site mod 770,
-TypeScript, transpiled by `build-community.js` with the pinned
-`typescript@4.9.5`) replaces the vortex-games stub
-(`replaces_vortex_games_stub`) — for **86** manifests. The adapter then
-produces a validated generic custom definition for **75** games (Factorio
-via its Windows build, see [Platform-keyed mod folders](#platform-keyed-mod-folders-factorio)).
-The other 11 are flagged, not guessed (reasons per game in
+`vortex-games.pin.json` pins `18bbee9b…` (2026-01-21): **85** `game-*`
+extensions. `community-extensions.pin.json` adds the Nexus community
+extensions Vortex supports outside that (now archived) repo, all GPL-3 and
+each recorded with its repo, commit, `info.json` author/version and Nexus
+extension page:
+
+- **every** `game-*` extension of ChemBoy1's
+  `ChemGuy1611/ChemBoy1-Vortex-Games@86463153…` (2026-12-15): **302**
+  extensions, Deus Ex among them (Nexus site mod 1462). Their entries are
+  derived by `fetch-community.js discover` (top-level `*.js`/`*.json` per
+  extension; `info.json`'s `modId` gives `nexus_extension`);
+- the standalone Nexus Mods TypeScript extensions vortex-games never
+  shipped or shipped only as a stub: `game-palworld` (site mod 770),
+  `game-oblivionremastered`, `game-hogwartslegacy`,
+  `game-masseffectlegendaryedition`, `game-marvelsspidermanremastered`,
+  `game-pillarsofeternity2` and `game-valheim` (archived upstream), each at
+  its own pinned commit and transpiled by `build-community.js` with
+  `typescript@4.9.5`.
+
+`replaces_vortex_games_stub` lets a community extension replace a
+vortex-games `registerGameStub` placeholder (Palworld's of the same dir;
+ChemBoy1's `game-devilmaycry5` / `game-residentevil22019` /
+`game-residentevil32020` replace `game-dmc5` / `game-re2remake` /
+`game-re3remake`). Two extensions registering one game id fail the
+generator; the pin's `skipped` map (dir → reason) is where such a conflict
+would be resolved. That is **390** manifests, none `failed`. The adapter
+produces a validated generic custom definition for **380** of them
+(Factorio via its Windows build, see
+[Platform-keyed mod folders](#platform-keyed-mod-folders-factorio)). The
+other 10 are flagged, not guessed (reasons per game in
 [Games that stay bespoke](#games-that-stay-bespoke-and-why)):
 
+- **2 games — `executable_placeholder`**: ChemBoy1's Armored Core VI and
+  XCOM extensions were published with the template's `XXX` placeholders
+  still in place (`XXX.exe`, `Binaries/Win32/XXX.exe`), so there is no real
+  executable to match.
 - **2 games — `query_mod_path_bespoke`**: `queryModPath()` is outside the
   game dir and not one known folder: Galactic Civilizations III
   (`My Games/GC3Crusade` or `My Games/GalCiv3`, picked by `statSync`),
@@ -56,18 +77,30 @@ The other 11 are flagged, not guessed (reasons per game in
 - **1 game — `query_mod_path_whole_user_folder`**: Neverwinter Nights 2's
   `queryModPath()` is `Documents/Neverwinter Nights 2`, its whole user-data
   folder (saves, settings), so the adapter refuses it (see below).
-- **8 games — `stub_only_no_executable`**: upstream ships only a
-  `registerGameStub` placeholder (Cyberpunk 2077, Starfield,
-  DMC5, Mount & Blade II, RE2/RE3 Remake, Subnautica ×2). No executable is
-  registered anywhere in that repo, so there is nothing honest to adapt.
+- **5 games — `stub_only_no_executable`**: upstream ships only a
+  `registerGameStub` placeholder and no pinned community extension replaces
+  it (Cyberpunk 2077, Starfield, Mount & Blade II, Subnautica ×2); all five
+  have native Amethyst handlers.
 
-Bespoke kinds across all manifests (entries / games): `query_path` 74/74,
-`setup` 58/58, `installer` 36/36, `mod_type_test` 31/19, `supported_tools`
-23/23, `requires_launcher` 21/21, `mod_type_path` 19/14, `get_game_version`
-19/19, `query_mod_path` 2/2, `query_mod_path_platform` 1/1 (Factorio's
-native Linux folder, not translated), `load_order` 10/10, `required_extensions`
-9/9, `executable` 9/9 (the stubs), `platform_gate` 1/1 (MSFS registers only
-on win32; the shim fakes the platform for that one load and flags it).
+Community-extension patterns the shim handles generically: Node's own `fs`
+is virtualized for the fake game / user-profile paths (ChemBoy1's template
+`statSync`s the game folder to pick the Xbox / Epic / GOG / demo exe, which
+now becomes an executable alternate; the extension's own files still read
+from disk), `js-yaml` is stubbed, bundled npm dependencies the shim does not
+stub (`ini`, `react-dnd`, …) become permissive stubs flagged
+`stubbed_module`, and module stubs are ES-module shaped so TypeScript
+`import * as React` keeps `React.Component`. The adapter never offers the
+Xbox `gamelaunchhelper.exe` (shared by every Game Pass title) as an
+alternate executable, and skips `XXX` template placeholder mod-type folders.
+
+Bespoke kinds across all manifests (entries / games): `setup` 366/366,
+`query_path` 365/365, `installer` 341/341, `requires_launcher` 326/326,
+`mod_type_test` 2822/325, `supported_tools` 319/319, `get_game_version`
+258/258, `mod_type_path` 269/143, `load_order` 126/126, `required_extensions`
+10/10, `executable` 5/5 (the stubs), `query_mod_path` 2/2,
+`stubbed_module` 2/2, `query_mod_path_platform` 1/1 (Factorio's native Linux
+folder, not translated), `platform_gate` 1/1 (MSFS registers only on win32;
+the shim fakes the platform for that one load and flags it).
 
 Adapter warnings worth knowing: `nexus_domain_assumed_from_game_id` (only
 when the extension recorded no `details.nexusPageId` domain string — 7
@@ -213,6 +246,17 @@ path).
   also records no Steam app id and discovers the game only via a Windows
   registry key. Needs a native handler that deploys `override/`, `hak/` and
   `modules/` individually.
+- **Armored Core VI** and **XCOM: Enemy Unknown** (ChemBoy1,
+  `executable_placeholder`). Both extensions still carry the template's
+  `XXX` values (`EXEC_NAME = "XXX.exe"`, and for XCOM also its `XXX/CookedPC`
+  / `XXX/Movies` mod folders), so any definition would match no real
+  install. They adapt once upstream fills the values in and the pin is bumped.
+- **Cyberpunk 2077, Starfield, Mount & Blade II, Subnautica, Subnautica:
+  Below Zero** (`stub_only_no_executable`). vortex-games ships only a
+  `registerGameStub` pointing at the real extension on Nexus (site mods 196,
+  634, 875, 202, 203). Those extensions are not pinned here yet (large
+  TypeScript/webpack projects with many bundled dependencies); all five
+  have native Amethyst handlers.
 
 ## Bloodlines worked example (proven by the selftest)
 
@@ -305,16 +349,10 @@ PIN=$(python3 -c "import json;print(json.load(open('tools/vortex-shim/vortex-gam
 curl -sL "https://github.com/Nexus-Mods/vortex-games/archive/$PIN.tar.gz" | tar xz -C /tmp
 # Community extensions: only the pinned files, at each entry's pinned commit
 # (entry repo/commit, else the pin file's defaults; files under <dir>/ unless
-# repo_subdir is set). Same commands as the CI workflow.
-CPIN=tools/vortex-shim/community-extensions.pin.json
-jq -r '. as $p | .extensions[] | (.repo // $p.repo) as $r | (.commit // $p.commit) as $c
-       | .dir as $d | (.repo_subdir // $d) as $sub | (if $sub == "" then "" else "\($sub)/" end) as $pre
-       | .files[] | "\($r) \($c) \($d) \($pre)\(.) \(.)"' "$CPIN" |
-  while read -r repo sha dir src f; do
-    mkdir -p "/tmp/vortex-community/$dir/$(dirname "$f")"
-    curl -fsSL "https://raw.githubusercontent.com/$repo/$sha/$src" -o "/tmp/vortex-community/$dir/$f"
-  done
-# TypeScript entries (game-palworld): transpile with the pinned typescript.
+# repo_subdir is set), via a depth-1 blobless sparse git fetch per pinned
+# repo (no assets, no history). Same commands as the CI workflow.
+node tools/vortex-shim/fetch-community.js fetch /tmp/vortex-community
+# TypeScript entries (game-palworld et al.): transpile with the pinned typescript.
 npm install --no-save --no-audit --no-fund --ignore-scripts --prefix /tmp/tsc typescript@4.9.5
 node tools/vortex-shim/build-community.js /tmp/vortex-community /tmp/tsc/node_modules/typescript
 node tools/vortex-shim/generate.js --source /tmp/vortex-games-$PIN --community-source /tmp/vortex-community          # rewrite manifests
@@ -326,8 +364,11 @@ A full (unfiltered) run requires `--community-source`, so the index and the
 stale-manifest check always cover every pinned game. CI
 (`.github/workflows/vortex-manifests.yml`) runs the check + schema +
 selftest on any shim/manifest/adapter change. Bump pins deliberately:
-edit `vortex-games.pin.json` or `community-extensions.pin.json`,
-regenerate, review the diff, commit together.
+edit `vortex-games.pin.json` or `community-extensions.pin.json` (for
+ChemBoy1's repo: `node tools/vortex-shim/fetch-community.js discover
+--commit <sha>`, which re-derives every `game-*` entry and keeps other-repo
+entries, extra fields and `skipped`), regenerate, review the diff, commit
+together.
 
 ## GPD test steps (exact)
 
@@ -456,7 +497,11 @@ files appear under `<game>/Vampire/` (and `Unofficial_Patch/` only once Q1
 routing is confirmed). Enable/reorder/deploy are separate steps — enable
 with `mods.set_enabled.start`, deploy again after changes.
 
-### 3. Oblivion Remastered — native handler sanity (no manifest)
+### 3. Oblivion Remastered — native handler sanity
+
+(There is now also an `oblivionremastered` manifest from
+`Nexus-Mods/game-oblivionremastered`; it is only an alternative custom
+definition. This step tests the native handler and must not save it.)
 
 ```json
 {"jsonrpc":"2.0","id":11,"method":"games.list","params":{"configured_only":false}}
