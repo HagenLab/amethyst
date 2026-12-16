@@ -22,6 +22,7 @@ decky/
 /tools/*
 !/tools/vortex-shim/
 !/tools/vortex-shim/**
+!/tools/smoke_appimage_headless.py
 AmethystModManager-AppImage/
 *.AppImage.zsync
 src/appimage/dist/

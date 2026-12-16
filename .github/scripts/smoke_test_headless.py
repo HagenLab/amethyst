@@ -539,6 +539,12 @@ def run_full_smoke(appimage: Path, filegraph_so: Path, repo_root: Path) -> None:
         if not matches_nexus_bridge_launcher_glob(installed.name):
             raise AssertionError(f"Release asset name {installed.name!r} rejected by find_launcher glob")
         run_headless_rpc_smoke([str(installed)], vtmb_definition, label="appimage")
+        e2e_script = repo_root / "tools" / "smoke_appimage_headless.py"
+        if e2e_script.is_file():
+            subprocess.run(
+                [sys.executable, str(e2e_script), "--appimage", str(installed)],
+                check=True,
+            )
 
     verify_standalone_abi3_so(filegraph_so, repo_root, vtmb_definition)
 
@@ -684,7 +690,12 @@ def main() -> int:
     if args.selftest:
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(SmokeHarnessSelfTest)
         result = unittest.TextTestRunner(verbosity=2).run(suite)
-        return 0 if result.wasSuccessful() else 1
+        if not result.wasSuccessful():
+            return 1
+        e2e_script = args.repo_root.resolve() / "tools" / "smoke_appimage_headless.py"
+        if e2e_script.is_file():
+            return subprocess.run([sys.executable, str(e2e_script), "--selftest"], check=False).returncode
+        return 0
 
     if args.appimage is None or args.filegraph_so is None:
         parser.error("--appimage and --filegraph-so are required unless --selftest is passed")
