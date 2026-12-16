@@ -411,13 +411,17 @@ class VortexAdapterSelfTest(unittest.TestCase):
         # path.resolve(getPath('appData'), '..', 'Local', ...) -> AppData/Local
         "prisonarchitect": ("localappdata", "Introversion/Prison Architect/mods"),
         "survivingmars": ("appdata", "Surviving Mars/mods"),
-        "neverwinter2": ("documents", "Neverwinter Nights 2"),
         "grimrock": ("documents", "Almost Human/Legend of Grimrock/Dungeons"),
+    }
+    # Recorded as a known folder by the shim, but refused by the adapter.
+    WHOLE_USER_FOLDER_GAMES = {
+        "neverwinter2": ("documents", "Neverwinter Nights 2"),
     }
 
     def test_known_folder_recorded_by_shim(self):
         # Rule: shim records folder kind + relative remainder, not bespoke.
-        for game_id, (base, rel) in self.KNOWN_FOLDER_GAMES.items():
+        for game_id, (base, rel) in {**self.KNOWN_FOLDER_GAMES,
+                                     **self.WHOLE_USER_FOLDER_GAMES}.items():
             with self.subTest(game_id=game_id):
                 manifest = load_manifest(game_id)
                 qmp = manifest["game"]["query_mod_path"]
@@ -441,6 +445,29 @@ class VortexAdapterSelfTest(unittest.TestCase):
         self.assertEqual(dos2["steam_id"], "435150")
         da2 = definition_for_game("dragonage2")["definition"]
         self.assertEqual(da2["exe_name"], "bin_ship/dragonage2.exe")
+
+    def test_whole_user_folder_is_refused(self):
+        # Rule: a known-folder mod path with a single component is the
+        # game's whole user-data folder (saves, settings); deploy/restore
+        # would move it aside and sweep new saves out, so it is refused.
+        with self.assertRaises(VortexAdapterError) as ctx:
+            definition_for_game("neverwinter2")
+        self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
+        self.assertIn("documents/Neverwinter Nights 2", ctx.exception.detail)
+        self.assertIn("saves", ctx.exception.detail)
+        for base in ("documents", "appdata", "localappdata", "home"):
+            with self.subTest(base=base):
+                with self.assertRaises(VortexAdapterError) as ctx:
+                    manifest_to_definition(self._known_folder_manifest(base, "Some Game"))
+                self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
+                with self.assertRaises(VortexAdapterError) as ctx:
+                    manifest_to_definition(self._known_folder_manifest(base, "./Some Game/"))
+                self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
+                defn = manifest_to_definition(self._known_folder_manifest(base, "Some Game/mods"))
+                self.assertEqual(defn["definition"]["mod_data_path"], "Some Game/mods")
+        # Every fixed game deploys into a dedicated subfolder.
+        for game_id, (_base, rel) in self.KNOWN_FOLDER_GAMES.items():
+            self.assertGreater(len(rel.split("/")), 1, game_id)
 
     def test_platform_dependent_mod_path_stays_bespoke(self):
         # Rule: Factorio's queryModPath() is ~/.factorio/mods on Linux and
@@ -704,16 +731,19 @@ class VortexAdapterSelfTest(unittest.TestCase):
         report = collect_coverage()
         counts = report["counts"]
         self.assertEqual(report["total"], 86)
-        # 16 -> 3 query_mod_path_bespoke: known_folder fixed the 9 games in
-        # KNOWN_FOLDER_GAMES plus the 4 with native handlers (baldursgate3,
-        # dragonage, thesims3, thesims4); factorio, galacticcivilizations3
-        # and microsoftflightsimulator stay bespoke.
-        self.assertEqual(counts["pass"], 72)
+        # 16 -> 3 query_mod_path_bespoke + 1 whole-user-folder refusal:
+        # known_folder fixed the 8 games in KNOWN_FOLDER_GAMES plus the 4
+        # with native handlers (baldursgate3, dragonage, thesims3,
+        # thesims4); neverwinter2 is refused (whole Documents/NWN2 folder);
+        # factorio, galacticcivilizations3 and microsoftflightsimulator
+        # stay bespoke.
+        self.assertEqual(counts["pass"], 71)
         self.assertEqual(counts["pass_with_bespoke_handler"], 3)
-        self.assertEqual(counts["passing_total"], 75)
-        self.assertEqual(counts["fail"], 11)
+        self.assertEqual(counts["passing_total"], 74)
+        self.assertEqual(counts["fail"], 12)
         self.assertEqual(counts["fail_by_reason"], {
             "query_mod_path_bespoke": 3,
+            "query_mod_path_whole_user_folder": 1,
             "stub_only_no_executable": 8,
         })
 
@@ -741,6 +771,9 @@ class VortexAdapterSelfTest(unittest.TestCase):
         md = format_markdown(report)
         self.assertIn("### All manifests (86)", md)
         self.assertIn("Bespoke Documents / non-game-folder group", md)
+        self.assertIn("`query_mod_path_whole_user_folder`", md)
+        self.assertEqual(by_id["neverwinter2"]["failure_reason"], "query_mod_path_whole_user_folder")
+        self.assertIn("whole user-data folder", by_id["neverwinter2"]["failure_detail"])
         for row in report["rows"]:
             self.assertIn(f"`{row['game_id']}`", md)
 

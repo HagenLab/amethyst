@@ -43,8 +43,8 @@ ships only as a `registerGameStub` placeholder: Nexus Mods' GPL-3
 TypeScript, transpiled by `build-community.js` with the pinned
 `typescript@4.9.5`) replaces the vortex-games stub
 (`replaces_vortex_games_stub`) — for **86** manifests. The adapter then
-produces a validated generic custom definition for **75** games. The other
-11 are flagged, not guessed:
+produces a validated generic custom definition for **74** games. The other
+12 are flagged, not guessed:
 
 - **3 games — `query_mod_path_bespoke`**: `queryModPath()` is outside the
   game dir and not one known folder: Factorio (Linux `~/.factorio/mods` vs
@@ -52,6 +52,9 @@ produces a validated generic custom definition for **75** games. The other
   Civilizations III (`My Games/GC3Crusade` or `My Games/GalCiv3`, picked by
   `statSync`), Microsoft Flight Simulator (reads `process.env.LOCALAPPDATA`
   and probes candidate folders; the probe fails under the shim).
+- **1 game — `query_mod_path_whole_user_folder`**: Neverwinter Nights 2's
+  `queryModPath()` is `Documents/Neverwinter Nights 2`, its whole user-data
+  folder (saves, settings), so the adapter refuses it (see below).
 - **8 games — `stub_only_no_executable`**: upstream ships only a
   `registerGameStub` placeholder (Cyberpunk 2077, Starfield,
   DMC5, Mount & Blade II, RE2/RE3 Remake, Subnautica ×2). No executable is
@@ -102,10 +105,19 @@ use) and deploys/restores there with the usual `<folder>_Core` backup. A
 game with no prefix configured fails with a readable error instead of
 touching the host's home; these games do not use the profile VFS.
 
+A known-folder path with a single component (`documents/<Game>`) is the
+game's whole user-data folder, not a dedicated mods folder: deploy would
+move it to `<Game>_Core` and restore would sweep saves written while
+deployed out to the overwrite folder. The adapter refuses it as
+`query_mod_path_whole_user_folder` (Neverwinter Nights 2). This is an
+adapter rule only; `validate_definition` still accepts a hand-written
+single-folder `mod_data_path`, because a user can know that folder is a
+dedicated mods folder where the adapter cannot.
+
 Fixed this way (definition validates): Divinity: Original Sin 2,
 Dragon Age 2, TESO, Torchlight II, BattleTech, Prison Architect, Surviving
-Mars, Neverwinter Nights 2, Legend of Grimrock (and Baldur's Gate 3,
-Dragon Age: Origins, The Sims 3/4, which also have native handlers).
+Mars, Legend of Grimrock (and Baldur's Gate 3, Dragon Age: Origins, The
+Sims 3/4, which also have native handlers).
 Native-Linux builds (Torchlight II, Grimrock, Prison Architect) keep their
 mods outside any prefix; the definition follows the extension's Windows
 path, so run those games through Proton or the deploy reports the missing

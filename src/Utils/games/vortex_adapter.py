@@ -169,6 +169,20 @@ def manifest_to_definition(manifest: dict) -> dict:
                 f"queryModPath() is the bare {mod_data_base} folder or unsafe "
                 f"({qmp.get('value')!r}); refusing to deploy over a whole user folder",
             )
+        if len(mod_path.split("/")) == 1:
+            # One component under Documents/AppData is the game's whole
+            # user-data folder (saves, settings, logs), e.g. Neverwinter
+            # Nights 2's Documents/Neverwinter Nights 2. Deploy would move
+            # it to <folder>_Core and Restore would sweep files the game
+            # wrote meanwhile (new saves) out to the overwrite folder.
+            raise VortexAdapterError(
+                "query_mod_path_whole_user_folder",
+                f"queryModPath() is {mod_data_base}/{mod_path}, a single folder directly "
+                f"under {mod_data_base}: the game's whole user-data folder (saves, "
+                "settings), not a dedicated mods folder; deploy would move it to "
+                f"{mod_path}_Core and restore would move saves written while deployed "
+                "to the overwrite folder",
+            )
     elif qmp.get("status") != "recorded" or qmp.get("value") is None:
         recorded = [b.get("detail") for b in bespoke
                     if b.get("kind") == "query_mod_path" and b.get("detail")]
