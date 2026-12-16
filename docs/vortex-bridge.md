@@ -33,7 +33,6 @@ opaque is recorded in the manifest's `bespoke` list, never translated.
 
 ## Coverage at the pinned upstream commit
 
-<<<<<<< HEAD
 `vortex-games.pin.json` pins `18bbee9b…` (2026-01-21): **85** `game-*`
 extensions. `community-extensions.pin.json` adds the Nexus community
 extensions Vortex supports outside that (now archived) repo, all GPL-3 and
@@ -261,9 +260,8 @@ covered by its own native handler under `src/Games/`:
   subfolder: `override/` alone would break `hak/`/`modules/` content.
   Deploying over the whole folder would move saves to `_Core`. The extension
   also records no Steam app id and discovers the game only via a Windows
-<<<<<<< HEAD
-  registry key. Needs a native handler that deploys `override/`, `hak/` and
-  `modules/` individually.
+  registry key. The native handler deploys `override/`, `hak/` and
+  `modules/` individually and excludes/never touches `saves/` or `localvault/`.
 - **Armored Core VI** and **XCOM: Enemy Unknown** (ChemBoy1,
   `executable_placeholder`). Both extensions still carry the template's
   `XXX` values (`EXEC_NAME = "XXX.exe"`, and for XCOM also its `XXX/CookedPC`
@@ -275,10 +273,6 @@ covered by its own native handler under `src/Games/`:
   634, 875, 202, 203). Those extensions are not pinned here yet (large
   TypeScript/webpack projects with many bundled dependencies); all five
   have native Amethyst handlers.
-=======
-  registry key. The native handler deploys `override/`, `hak/` and
-  `modules/` individually and excludes/never touches `saves/` or `localvault/`.
->>>>>>> 69100de9 (Games: add native handlers for Factorio, MSFS, GalCiv3, and NWN2 (#22))
 
 ## Bloodlines worked example (proven by the selftest)
 
