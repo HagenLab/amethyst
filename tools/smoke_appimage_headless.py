@@ -137,12 +137,21 @@ def _isolated_env(xdg_root: Path, *, extract_and_run: bool = False) -> dict[str,
 class HeadlessClient:
     """Strict NDJSON JSON-RPC 2.0 client driving ``AppImage headless --stdio``."""
 
-    def __init__(self, appimage: Path, xdg_root: Path, *, extract_and_run: bool = False) -> None:
+    def __init__(
+        self,
+        appimage: Path,
+        xdg_root: Path,
+        *,
+        extract_and_run: bool = False,
+        argv: list[str] | None = None,
+    ) -> None:
         self.appimage = appimage
         self.xdg_root = xdg_root
+        self.extract_and_run = extract_and_run
+        self._argv = list(argv) if argv is not None else [str(appimage), "headless", "--stdio"]
         self._id = 0
         self._proc = subprocess.Popen(
-            [str(appimage), "headless", "--stdio"],
+            self._argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -290,8 +299,24 @@ def _open_client(appimage: Path, xdg_root: Path) -> HeadlessClient:
     return client
 
 
+def _reopen_client(client: HeadlessClient, *, timeout: float = 45.0) -> HeadlessClient:
+    """Close *client* and spawn a fresh process against the same ``xdg_root``."""
+    argv = list(client._argv)
+    appimage = client.appimage
+    xdg_root = client.xdg_root
+    extract_and_run = client.extract_and_run
+    rc = client.close()
+    if rc != 0:
+        raise AssertionError(
+            f"headless --stdio exited with code {rc} before reload\nstderr:\n{client.stderr_tail()}"
+        )
+    reopened = HeadlessClient(appimage, xdg_root, extract_and_run=extract_and_run, argv=argv)
+    reopened.call("system.ping", timeout=timeout)
+    return reopened
+
+
 def run_appimage_e2e(appimage: Path) -> None:
-    """Execute all 5 E2E verification scenarios against *appimage* in a temp dir."""
+    """Execute all 6 E2E verification scenarios against *appimage* in a temp dir."""
     if not appimage.is_file():
         raise FileNotFoundError(f"AppImage not found: {appimage}")
     appimage.chmod(appimage.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -791,6 +816,149 @@ def run_appimage_e2e(appimage: Path) -> None:
             )
             assert imported["counts"]["installations"] == 1
             print("[ok] 5. Nexus search/browse (unauthenticated) & Collections RPC validation/import")
+
+            # 6. Prefix-folder custom games (platform_known_folder & known_folder) + fresh session reload
+            isolated_home = client.xdg_root / "home"
+            host_decoys = {
+                isolated_home / ".factorio" / "mods" / "decoy.txt": "host-factorio-decoy",
+                isolated_home
+                / "Documents"
+                / "BioWare"
+                / "Dragon Age"
+                / "packages"
+                / "core"
+                / "override"
+                / "decoy.txt": "host-dao-decoy",
+            }
+            for decoy_path, decoy_text in host_decoys.items():
+                decoy_path.parent.mkdir(parents=True, exist_ok=True)
+                decoy_path.write_text(decoy_text, encoding="utf-8")
+
+            prefix_scenarios = [
+                {
+                    "game_id": "factorio",
+                    "appid": "427520",
+                    "exe_rel": "bin/x64/Factorio.exe",
+                    "mod_rel": "drive_c/users/steamuser/AppData/Roaming/Factorio/mods",
+                    "mod_file": "testmod_1.0.0/info.json",
+                    "mod_content": '{"name":"testmod"}',
+                    "pass_compat_parent": True,
+                },
+                {
+                    "game_id": "dragonage",
+                    "appid": "17450",
+                    "exe_rel": "bin_ship/daorigins.exe",
+                    "mod_rel": "drive_c/users/steamuser/Documents/BioWare/Dragon Age/packages/core/override",
+                    "mod_file": "dao_override/patch.uti",
+                    "mod_content": "uti-data",
+                    "pass_compat_parent": False,
+                },
+            ]
+
+            for sc in prefix_scenarios:
+                gid = sc["game_id"]
+                vortex_def = client.call("games.custom.vortex.definition", {"game": gid})
+                validated = client.call("games.custom.validate", {"definition": vortex_def["definition"]})["definition"]
+                save_plan = client.call("games.custom.save.plan", {"definition": validated})
+                save_res = client.run_job(
+                    "games.custom.save.start",
+                    {"confirm": True, "definition": validated, "revision": save_plan["revision"]},
+                )
+                assert save_res["job"]["result"]["saved"] is True
+
+                gdir = games_root / gid
+                (gdir / sc["exe_rel"]).parent.mkdir(parents=True, exist_ok=True)
+                (gdir / sc["exe_rel"]).write_bytes(b"MZ" + b"\x00" * 64)
+                compat_dir = root / "fake_prefixes" / sc["appid"]
+                pfx_dir = compat_dir / "pfx"
+                # Fresh prefix: only drive_c exists; intermediate user folders are missing.
+                (pfx_dir / "drive_c").mkdir(parents=True, exist_ok=True)
+
+                vfs_err = client.run_job(
+                    "games.configure.start",
+                    {
+                        "game": gid,
+                        "game_path": str(gdir),
+                        "prefix_path": str(pfx_dir),
+                        "deploy_mode": "vfs",
+                    },
+                    allow_failure=True,
+                )["job"]
+                assert vfs_err["state"] == "failed"
+                assert vfs_err["error"]["name"] == "game_deploy_mode_unsupported"
+
+                cfg = client.run_job(
+                    "games.configure.start",
+                    {
+                        "game": gid,
+                        "game_path": str(gdir),
+                        "prefix_path": str(compat_dir if sc["pass_compat_parent"] else pfx_dir),
+                    },
+                )["job"]["result"]
+                assert cfg["prefix_path"] == str(pfx_dir)
+
+                gstate = client.call("games.get", {"game": gid})["game"]
+                assert gstate["configured"] is True
+                assert gstate["features"]["vfs_deploy"] is False
+
+                mod_zip = make_zip(archives_root / f"{gid}_mod.zip", {sc["mod_file"]: sc["mod_content"]})
+                client.run_job(
+                    "downloads.install.start",
+                    {"game": gid, "profile": "default", "archive_path": str(mod_zip), "name": f"{gid} Mod"},
+                )
+                client.run_job(
+                    "mods.set_enabled.start",
+                    {"game": gid, "profile": "default", "changes": [{"name": f"{gid} Mod", "enabled": True}]},
+                )
+                client.run_job("deploy.start", {"game": gid, "profile": "default"})
+                deployed_path = pfx_dir / sc["mod_rel"] / sc["mod_file"]
+                assert deployed_path.is_file(), f"Expected deployed file inside pfx: {deployed_path}"
+
+            # Fresh session reload: spawn a new AppImage headless --stdio process on the same XDG_* dirs.
+            client = _reopen_client(client)
+            hs2 = client.call(
+                "system.handshake",
+                {"client": {"name": "appimage-e2e-smoke-reload", "version": "1.0"}, "protocol_version": 1},
+            )
+            assert hs2["protocol"]["version"] == 1
+
+            for sc in prefix_scenarios:
+                gid = sc["game_id"]
+                pfx_dir = root / "fake_prefixes" / sc["appid"] / "pfx"
+                g_reloaded = client.call("games.get", {"game": gid})["game"]
+                assert g_reloaded["configured"] is True
+                assert g_reloaded["deploy_active"] is True
+                assert g_reloaded["features"]["vfs_deploy"] is False
+
+                wine_info = client.call("wine.dll_overrides.get", {"game": gid, "profile": "default"})["wine_overrides"]
+                assert wine_info["prefix_path"] == str(pfx_dir)
+
+                client.run_job("restore.start", {"game": gid, "profile": "default"})
+                assert not (pfx_dir / sc["mod_rel"] / sc["mod_file"]).exists()
+                g_restored = client.call("games.get", {"game": gid})["game"]
+                assert g_restored["deploy_active"] is False
+
+                reconf_plan = client.call(
+                    "games.reconfigure.plan",
+                    {"game": gid, "profile": "default", "deploy_mode": "symlink"},
+                )["plan"]
+                assert reconf_plan["current"]["prefix_path"] == str(pfx_dir)
+
+            for decoy_path, decoy_text in host_decoys.items():
+                assert decoy_path.read_text(encoding="utf-8") == decoy_text
+            assert sorted((isolated_home / ".factorio").rglob("*")) == [
+                isolated_home / ".factorio" / "mods",
+                isolated_home / ".factorio" / "mods" / "decoy.txt",
+            ]
+            assert sorted((isolated_home / "Documents").rglob("*")) == [
+                isolated_home / "Documents" / "BioWare",
+                isolated_home / "Documents" / "BioWare" / "Dragon Age",
+                isolated_home / "Documents" / "BioWare" / "Dragon Age" / "packages",
+                isolated_home / "Documents" / "BioWare" / "Dragon Age" / "packages" / "core",
+                isolated_home / "Documents" / "BioWare" / "Dragon Age" / "packages" / "core" / "override",
+                isolated_home / "Documents" / "BioWare" / "Dragon Age" / "packages" / "core" / "override" / "decoy.txt",
+            ]
+            print("[ok] 6. Factorio (platform_known_folder) & DAO (known_folder) pfx persistence, reload, deploy/restore")
         finally:
             rc = client.close()
             if rc != 0:
@@ -825,6 +993,43 @@ class SmokeAppImageSelfTest(unittest.TestCase):
                 os.environ.pop("AMETHYST_APPIMAGE", None)
             else:
                 os.environ["AMETHYST_APPIMAGE"] = prev
+
+    def test_reopen_client_preserves_xdg_root_and_extract_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            xdg = root / "xdg-extract"
+            xdg.mkdir()
+            script = root / "echo_env.py"
+            script.write_text(
+                "\n".join([
+                    "import json, os, sys",
+                    "for raw in sys.stdin:",
+                    "    req = json.loads(raw)",
+                    "    res = {'pong': True, 'xdg_config': os.environ.get('XDG_CONFIG_HOME'), "
+                    "'extract': os.environ.get('APPIMAGE_EXTRACT_AND_RUN')}",
+                    "    sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': req['id'], 'result': res}) + '\\n')",
+                    "    sys.stdout.flush()",
+                ]),
+                encoding="utf-8",
+            )
+            client = HeadlessClient(
+                root / "dummy.AppImage",
+                xdg,
+                extract_and_run=True,
+                argv=[sys.executable, str(script)],
+            )
+            try:
+                first = client.call("system.ping")
+                self.assertEqual(first["xdg_config"], str(xdg / "config"))
+                self.assertEqual(first["extract"], "1")
+                client = _reopen_client(client)
+                second = client.call("system.ping")
+                self.assertEqual(second["xdg_config"], str(xdg / "config"))
+                self.assertEqual(second["extract"], "1")
+                self.assertEqual(client.xdg_root, xdg)
+            finally:
+                rc = client.close()
+                self.assertEqual(rc, 0)
 
 
 def main() -> int:

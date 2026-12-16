@@ -446,6 +446,7 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         self._defn = defn
         self._game_path: Path | None = None
         self._prefix_path: Path | None = None
+        self._prefix_path_cleared: bool = False
         self._deploy_mode: LinkMode = LinkMode.HARDLINK
         self._staging_path: Path | None = None
         self.load_paths()
@@ -651,6 +652,11 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
         return super().get_hardlink_deploy_targets()
 
     @property
+    def supports_vfs_deploy(self) -> bool:
+        """Profile VFS only supports game-root targets, never prefix user folders."""
+        return self.mod_data_base == "game"
+
+    @property
     def supports_profile_vfs(self) -> bool:
         # The profile VFS virtualizes the game root only; a mod folder in the
         # prefix's Documents/AppData would sit outside it.
@@ -751,6 +757,7 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
 
     def set_prefix_path(self, path: Path | str | None) -> None:
         self._prefix_path = Path(path) if path else None
+        self._prefix_path_cleared = self._prefix_path is None
         self.save_paths()
 
     # ------------------------------------------------------------------
