@@ -441,22 +441,46 @@ class VortexAdapterSelfTest(unittest.TestCase):
         )
 
         handlers = [
-            {"handler_id": "re2", "name": "Resident Evil 2", "steam_app_ids": ["883710"]},
-            {"handler_id": "sf", "name": "Starfield", "steam_app_ids": ["1716740"]},
-            {"handler_id": "da", "name": "Dragon Age Origins", "steam_app_ids": ["47810", "17450x"]},
+            {"handler_id": "re2", "name": "Resident Evil 2", "steam_app_ids": ["883710"],
+             "nexus_domains": ["residentevil22019"]},
+            {"handler_id": "sf", "name": "Starfield", "steam_app_ids": ["1716740"],
+             "nexus_domains": ["starfield"]},
+            {"handler_id": "da", "name": "Dragon Age Origins", "steam_app_ids": ["47810"],
+             "nexus_domains": ["dragonage"]},
         ]
-        # Steam app id wins, including an alternate id, and shows its match kind.
-        hit = match_native_handler(["883710"], "Something Else", handlers)
-        self.assertEqual((hit["match"], [h["handler_id"] for h in hit["handlers"]]),
+
+        def ids(hit):
+            return (hit["match"], [h["handler_id"] for h in hit["handlers"]])
+
+        # Steam app id wins and shows its match kind.
+        self.assertEqual(ids(match_native_handler(["883710"], "Something Else", handlers, "other")),
                          ("steam_app_id", ["re2"]))
         # Exact case-insensitive name only when the manifest has no Steam id.
-        hit = match_native_handler([], "STARFIELD", handlers)
-        self.assertEqual((hit["match"], [h["handler_id"] for h in hit["handlers"]]),
-                         ("name", ["sf"]))
-        # A remaster must not match its original; no fuzzy matching.
+        self.assertEqual(ids(match_native_handler([], "STARFIELD", handlers)), ("name", ["sf"]))
+        # Nexus domain: manifest game id (case-insensitive), also with another
+        # edition's Steam id recorded and a differing name.
+        self.assertEqual(
+            ids(match_native_handler([], "Resident Evil 2 (2019)", handlers, "residentevil22019")),
+            ("nexus_domain", ["re2"]))
+        self.assertEqual(
+            ids(match_native_handler(["17450"], "Dragon Age: Origins", handlers, "DragonAge")),
+            ("nexus_domain", ["da"]))
+        # A recorded nexusPageId domain string is a key too.
+        self.assertEqual(
+            ids(match_native_handler([], "Unrelated", handlers, "x", "starfield")),
+            ("nexus_domain", ["sf"]))
+        # Nexus domain beats the name fallback; Steam id beats the Nexus domain.
+        self.assertEqual(
+            ids(match_native_handler([], "Starfield", handlers, "residentevil22019")),
+            ("nexus_domain", ["re2"]))
+        self.assertEqual(
+            ids(match_native_handler(["1716740"], "x", handlers, "residentevil22019")),
+            ("steam_app_id", ["sf"]))
+        # No fuzzy matching: a near-miss domain, a remaster name, or a manifest
+        # with Steam ids and no id/domain hit never falls back to its name.
+        self.assertEqual(match_native_handler([], "Resident Evil 2 (2019)", handlers, "residentevil2")["match"], "none")
         self.assertEqual(match_native_handler([], "Resident Evil 2 (2019)", handlers)["match"], "none")
-        # A manifest with Steam ids never falls back to its name.
-        self.assertEqual(match_native_handler(["17450"], "Dragon Age Origins", handlers)["match"], "none")
+        self.assertEqual(match_native_handler(["17450"], "Dragon Age Origins", handlers, "dragonage2")["match"], "none")
 
         report = collect_coverage()
         counts = report["counts"]
@@ -465,11 +489,19 @@ class VortexAdapterSelfTest(unittest.TestCase):
         starfield = by_id["starfield"]
         self.assertEqual(starfield["result"], NATIVE_RESULT)
         self.assertEqual(starfield["failure_reason"], "stub_only_no_executable")
-        self.assertEqual(starfield["native_match"], "name")
+        self.assertEqual(starfield["native_match"], "nexus_domain")
         self.assertEqual(by_id["baldursgate3"]["native_match"], "steam_app_id")
-        # The manifest's remaster-style names must not match the original handlers.
-        self.assertEqual(by_id["residentevil22019"]["result"], "fail")
-        self.assertEqual(by_id["residentevil22019"]["native_handlers"], [])
+        # Same game, different name/Steam id: matched through the Nexus domain.
+        for game_id, handler_id in (
+            ("residentevil22019", "resident_evil_2"),
+            ("residentevil32020", "resident_evil_3"),
+            ("dragonage", "dragon_age_origins"),
+        ):
+            self.assertEqual(by_id[game_id]["result"], NATIVE_RESULT)
+            self.assertEqual(by_id[game_id]["native_match"], "nexus_domain")
+            self.assertEqual([h["handler_id"] for h in by_id[game_id]["native_handlers"]], [handler_id])
+            self.assertTrue(by_id[game_id]["failure_reason"])
+        self.assertEqual(by_id["dragonage2"]["native_handlers"], [])
         # Adapter passes are never relabelled; the three totals partition all rows.
         self.assertEqual(by_id["vampirebloodlines"]["result"], "pass-with-bespoke-handler")
         self.assertEqual(
