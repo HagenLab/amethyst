@@ -172,6 +172,17 @@ def entry_relative_to(
     destination = target_root + "/" + entry.destination.lstrip("/")
     root_string = str(root).rstrip("/")
     prefix = root_string + "/"
+    if not destination.startswith(prefix) and entry.target.startswith("custom:"):
+        # custom: targets are catalogued resolved (realpath); callers may
+        # pass the same directory through a symlink (e.g. a prefix's
+        # Documents folder), so compare against the resolved root too.
+        key = "\0realpath:" + root_string
+        resolved = roots.get(key)
+        if resolved is None:
+            import os
+            resolved = os.path.realpath(root_string).rstrip("/")
+            roots[key] = resolved
+        prefix = resolved + "/"
     if not destination.startswith(prefix):
         return None
     relative = destination[len(prefix):]

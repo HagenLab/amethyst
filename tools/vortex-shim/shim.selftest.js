@@ -110,6 +110,10 @@ const classifyCases = [
   [path.join(kf('home'), 'Documents', 'x'), { base: 'documents', value: 'x' }],
   [kf('documents'), { base: 'documents', value: '' }],
   [path.join(kf('home'), '..', 'Public', 'x'), null],
+  // un-normalized segments classify like their canonical form
+  [`${kf('home')}/./Documents/Neverwinter Nights 2`, { base: 'documents', value: 'Neverwinter Nights 2' }],
+  [`${kf('documents')}/../AppData/Local//x/`, { base: 'localappdata', value: 'x' }],
+  [`${kf('home')}/../../x`, null],
   [path.join(kf('userData'), 'mods'), null],
   [path.join(kf('temp'), 'mods'), null],
   ['/__GAME__/Data', null],
@@ -138,6 +142,32 @@ for (const [dir, want, detail] of qmpCases) {
     detail ? qmpBespoke.some((b) => b.detail.includes(detail)) : qmpBespoke.length === 0,
     JSON.stringify(qmpBespoke));
 }
+
+// Module-scope platform capture: the folder is chosen once at load, so only
+// a fresh load per platform scenario reveals that it is platform-dependent.
+const captureDir = path.join(preloadDir, 'game-capture');
+fs.mkdirSync(captureDir);
+fs.writeFileSync(path.join(captureDir, 'index.js'), `
+const path = require('path');
+const { app } = require('electron');
+const IS_LINUX = process.platform === 'linux';
+const MODS = IS_LINUX
+  ? path.join(app.getPath('home'), '.capture', 'mods')
+  : path.join(app.getPath('appData'), 'Capture', 'mods');
+module.exports = { default: (context) => {
+  context.registerGame({ id: 'capture', name: 'Capture', executable: () => 'capture.exe',
+    queryModPath: () => MODS, requiredFiles: [] });
+  return true;
+} };
+`);
+const capture = runOne(captureDir);
+const captureQmp = capture && capture.game && capture.game.query_mod_path;
+check('module-scope platform capture stays bespoke', !!captureQmp && captureQmp.status === 'bespoke',
+  JSON.stringify(captureQmp));
+check('module-scope capture detail names both folders',
+  ((capture && capture.bespoke) || []).some((b) => b.kind === 'query_mod_path'
+    && b.detail.includes('home:.capture/mods') && b.detail.includes('appdata:Capture/mods')),
+  JSON.stringify(capture && capture.bespoke));
 
 console.log(failures ? `shim.selftest: ${failures} failure(s)` : 'shim.selftest: all checks passed');
 process.exit(failures ? 1 : 0);

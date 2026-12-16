@@ -51,7 +51,11 @@ function knownFolderPath(name, fallbackRoot) {
 
 function classifyKnownFolder(p) {
   if (typeof p !== 'string') return null;
-  const s = p.replace(/\\/g, '/').replace(/\/+$/, '');
+  // Collapse '', '.' and in-profile '..' segments first, so
+  // getPath('home') + '/./Documents/X' classifies exactly like
+  // getPath('documents') + '/X'. A '..' that climbs out of the profile
+  // leaves the WIN_PROFILE prefix and is rejected below.
+  const s = path.posix.normalize(p.replace(/\\/g, '/')).replace(/\/+$/, '');
   if (s !== WIN_PROFILE && !s.startsWith(`${WIN_PROFILE}/`)) return null;
   const rest = s.slice(WIN_PROFILE.length).replace(/^\/+/, '');
   for (const [kind, sub] of KNOWN_FOLDERS) {
@@ -724,8 +728,21 @@ async function runExtension(extDir) {
         // that holds in every probe scenario. An extension that picks the
         // folder by platform (Factorio: ~/.factorio on Linux, AppData on
         // Windows) or by which folders exist (GalCiv3 Crusade vs base) has
-        // no single declarative answer and stays bespoke.
+        // no single declarative answer and stays bespoke. Each scenario
+        // probes the loaded callback (call-time platform/fs checks) and the
+        // callback from a fresh extension load under that scenario
+        // (module-scope `const x = process.platform` / statSync captures).
         const seen = new Map();
+        const record = (rs) => {
+          const shown = rs.ok ? String(rs.value).replace(/\\/g, '/') : `error: ${rs.error}`;
+          const known = rs.ok ? classifyKnownFolder(rs.value) : null;
+          seen.set(known ? `${known.base}:${known.value}` : shown, known);
+        };
+        const probeQmp = async (fn, self) => {
+          let rs = await probe(fn, self, [discovery]);
+          if (!rs.ok || typeof rs.value !== 'string') rs = await probe(fn, self, [FAKE_GAME]);
+          return rs;
+        };
         for (const s of [
           { platform: BASE_PLATFORM, existsAll: false },
           { platform: BASE_PLATFORM, existsAll: true },
@@ -734,13 +751,23 @@ async function runExtension(extDir) {
         ]) {
           setPlatform(s.platform);
           rec.fsExistsAll = s.existsAll;
-          let rs = await probe(f.queryModPath, rawGame, [discovery]);
-          if (!rs.ok || typeof rs.value !== 'string') rs = await probe(f.queryModPath, rawGame, [FAKE_GAME]);
-          setPlatform(BASE_PLATFORM);
+          record(await probeQmp(f.queryModPath, rawGame));
           rec.fsExistsAll = false;
-          const shown = rs.ok ? String(rs.value).replace(/\\/g, '/') : `error: ${rs.error}`;
-          const known = rs.ok ? classifyKnownFolder(rs.value) : null;
-          seen.set(known ? `${known.base}:${known.value}` : shown, known);
+          // A platform-gated extension (forcedPlatform) only registers on
+          // that platform; its other-platform loads say nothing new.
+          if (!forcedPlatform || s.platform === forcedPlatform) {
+            const recS = makeRecording();
+            recS.gameId = rec.gameId;
+            recS.fsExistsAll = s.existsAll;
+            await loadPass(recS);
+            const rawS = [...recS.games, ...recS.gameStubs.map((x) => x.game)]
+              .find((g) => g && snapshotGame(g).id === rec.gameId);
+            const fnS = rawS ? snapshotGame(rawS).queryModPath : undefined;
+            if (isFn(fnS)) record(await probeQmp(fnS, rawS));
+            else if (typeof fnS === 'string') record({ ok: true, value: fnS });
+            else record({ ok: false, error: `no queryModPath after a ${s.platform} load` });
+          }
+          setPlatform(BASE_PLATFORM);
         }
         const [only] = seen.values();
         if (seen.size === 1 && only) {

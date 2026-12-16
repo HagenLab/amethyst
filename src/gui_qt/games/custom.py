@@ -263,6 +263,10 @@ class CustomGameView(QWidget):
         self._routing_entries = []
         self._whitelist_rows: list[dict] = []
         self._framework_rows: list[dict] = []
+        # mod_data_base has no form widget yet; carry it through edits and
+        # share-code import/export so a Documents/AppData destination is
+        # never silently rebased onto the game folder.
+        self._mod_data_base = ""
 
         self._img_sig = _ImageSignals()
         self._img_sig.status.connect(self._set_image_status)
@@ -1070,6 +1074,7 @@ class CustomGameView(QWidget):
         if dep in self._deploy_buttons:
             self._deploy_buttons[dep].setChecked(True)
         self._data_path_edit.setText(e.get("mod_data_path", ""))
+        self._mod_data_base = e.get("mod_data_base") or ""
         self._steam_edit.setText(e.get("steam_id", ""))
         self._nexus_edit.setText(e.get("nexus_game_domain", ""))
         self._additional_nexus_edit.setText(
@@ -1300,6 +1305,9 @@ class CustomGameView(QWidget):
             "restore_whitelist": self._collect_whitelist_rules(),
             "custom_frameworks": self._collect_frameworks(),
         }
+
+        if deploy == "standard" and self._mod_data_base not in ("", "game"):
+            defn["mod_data_base"] = self._mod_data_base
 
         # Preserve repo-handler metadata when editing.
         if self._existing:

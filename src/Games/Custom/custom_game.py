@@ -664,6 +664,14 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
                 f"Cannot {action} {self.name}: unknown mod_data_base {base!r} "
                 f"(expected game or one of {', '.join(WINE_USER_FOLDERS)})."
             )
+        if base != "game":
+            rel = str(self._defn.get("mod_data_path", "")).replace("\\", "/")
+            parts = [p for p in rel.split("/") if p not in ("", ".")]
+            if not parts or ".." in parts or rel.startswith("/") or ":" in parts[0]:
+                raise RuntimeError(
+                    f"Cannot {action} {self.name}: mod_data_path {rel!r} must name a "
+                    f"folder inside {base}, not {base} itself or a path outside it."
+                )
         if base != "game" and self._prefix_path is None:
             rel = self._defn.get("mod_data_path", "")
             raise RuntimeError(
@@ -680,9 +688,15 @@ class StandardCustomGame(ProfileVFSGameMixin, BaseGame):
             # Same prefix folders the native handlers use (The Sims); never
             # the host's own home when no prefix is configured.
             from Utils.wine.prefix import WINE_USER_FOLDERS, prefix_user_folder
-            if (self._prefix_path is None or not rel
+            # Definitions loaded from files bypass validate_definition: never
+            # resolve to the bare user folder ("." / "") or outside it.
+            raw = str(self._defn.get("mod_data_path", "")).replace("\\", "/")
+            parts = [p for p in raw.split("/") if p not in ("", ".")]
+            if (self._prefix_path is None or not parts or ".." in parts
+                    or raw.startswith("/") or ":" in parts[0]
                     or self.mod_data_base not in WINE_USER_FOLDERS):
                 return None
+            rel = "/".join(parts)
             return prefix_user_folder(self._prefix_path, self.mod_data_base) / rel
         if self._game_path is None:
             return None

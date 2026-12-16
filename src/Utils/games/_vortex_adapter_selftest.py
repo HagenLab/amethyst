@@ -465,6 +465,11 @@ class VortexAdapterSelfTest(unittest.TestCase):
                 self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
                 defn = manifest_to_definition(self._known_folder_manifest(base, "Some Game/mods"))
                 self.assertEqual(defn["definition"]["mod_data_path"], "Some Game/mods")
+        # Trailing whitespace is stripped by validate_definition; the count
+        # must see the stored path ("Some Game/ " -> "Some Game").
+        with self.assertRaises(VortexAdapterError) as ctx:
+            manifest_to_definition(self._known_folder_manifest("documents", "Some Game/ "))
+        self.assertEqual(ctx.exception.reason, "query_mod_path_whole_user_folder")
         # Every fixed game deploys into a dedicated subfolder.
         for game_id, (_base, rel) in self.KNOWN_FOLDER_GAMES.items():
             self.assertGreater(len(rel.split("/")), 1, game_id)
@@ -588,6 +593,50 @@ class VortexAdapterSelfTest(unittest.TestCase):
                     self.assertIn("no prefix is configured", msg)
             # Nothing was created in the game folder (or anywhere else here).
             self.assertEqual(list(Path(tmp).rglob("*")), [game._game_path])
+
+    def test_file_loaded_dot_only_prefix_path_never_resolves(self):
+        # Definitions read from disk bypass validate_definition: "." or ""
+        # under a user folder must not resolve to Documents itself.
+        from Games.Custom.custom_game import make_custom_game
+        with tempfile.TemporaryDirectory() as tmp:
+            pfx = Path(tmp) / "pfx"
+            (pfx / "drive_c").mkdir(parents=True)
+            for rel in (".", "./", "", "../x", "/abs"):
+                with self.subTest(rel=rel):
+                    game = make_custom_game({"name": "Dot Game", "exe_name": "g.exe",
+                                             "mod_data_base": "documents",
+                                             "mod_data_path": rel})
+                    game._game_path = Path(tmp) / "game"
+                    game._prefix_path = pfx
+                    self.assertIsNone(game.get_mod_data_path())
+                    with self.assertRaises(RuntimeError) as ctx:
+                        game.deploy()
+                    self.assertIn("must name a folder inside documents", str(ctx.exception))
+            game = make_custom_game({"name": "Dot Game", "exe_name": "g.exe",
+                                     "mod_data_base": "documents", "mod_data_path": "./Mods/"})
+            game._prefix_path = pfx
+            self.assertEqual(game.get_mod_data_path(),
+                             pfx / "drive_c/users/steamuser/Documents/Mods")
+
+    def test_catalog_projection_through_symlinked_prefix(self):
+        # custom: targets are catalogued resolved; restore passes the
+        # prefix path, which may reach the same folder through a symlink.
+        import os
+        from types import SimpleNamespace
+        from Utils.filegraph.deploy import entry_relative_to
+        with tempfile.TemporaryDirectory() as tmp:
+            real = Path(tmp) / "real" / "Documents" / "Mods"
+            real.mkdir(parents=True)
+            link = Path(tmp) / "link"
+            os.symlink(Path(tmp) / "real", link)
+            entry = SimpleNamespace(target="custom:" + str(real.resolve()),
+                                    destination="pak/a.pak")
+            self.assertEqual(entry_relative_to(None, entry, link / "Documents" / "Mods", {}),
+                             "pak/a.pak")
+            self.assertEqual(entry_relative_to(None, entry, real, {}), "pak/a.pak")
+            # Path boundary kept: a sibling folder never matches.
+            sibling = Path(tmp) / "real" / "Documents" / "Mo"
+            self.assertIsNone(entry_relative_to(None, entry, sibling, {}))
 
     def test_mod_data_base_deploy_and_restore_target_prefix_folder(self):
         # Deploy/restore run the standard Core-backup path (as The Sims do)

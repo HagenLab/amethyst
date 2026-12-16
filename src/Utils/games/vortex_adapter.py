@@ -162,7 +162,10 @@ def manifest_to_definition(manifest: dict) -> dict:
         if mod_data_base not in KNOWN_FOLDER_BASES:
             raise VortexAdapterError(
                 "query_mod_path_bespoke", f"unknown known-folder kind {mod_data_base!r}")
-        mod_path = _relative_dest(qmp.get("value"))
+        # Same outer-whitespace strip validate_definition applies, so the
+        # component count below sees the path that will be stored.
+        raw = qmp.get("value")
+        mod_path = _relative_dest(raw.strip() if isinstance(raw, str) else raw)
         if not mod_path:
             raise VortexAdapterError(
                 "query_mod_path_bespoke",
