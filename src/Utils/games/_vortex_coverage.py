@@ -91,6 +91,7 @@ def native_handler_index(games_list: dict[str, Any]) -> list[dict[str, Any]]:
             "handler_id": str(g.get("handler_id") or g.get("id") or ""),
             "name": str(g.get("name") or ""),
             "steam_app_ids": [str(s) for s in (g.get("steam_app_ids") or [])],
+            "nexus_domains": [str(d) for d in (g.get("nexus_domains") or [])],
         }
         for g in games_list.get("games", [])
         if not g.get("is_instance")
@@ -101,22 +102,42 @@ def match_native_handler(
     steam_app_ids: list[str],
     name: str,
     handlers: list[dict[str, Any]],
+    game_id: str = "",
+    nexus_page_id: str = "",
 ) -> dict[str, Any]:
     """Find the native handler(s) for one manifest game.
 
-    Steam app id first: a handler matches when any manifest id equals the
-    handler's ``steam_id`` or one of its ``alt_steam_ids``. Only when the
-    manifest records no Steam app id does an exact, case-insensitive name match
-    apply. There is no fuzzy matching, and a manifest that has Steam ids but no
-    id hit never falls back to its name (a remaster must not match its original).
+    Rules, in order; the first that hits decides and is reported as ``match``:
+
+    1. ``steam_app_id``: any manifest Steam app id equals a handler's ``steam_id``
+       or one of its ``alt_steam_ids``.
+    2. ``nexus_domain``: a handler's Nexus game domain equals the manifest game id
+       (a Vortex game id is the game's Nexus domain) or the manifest's recorded
+       ``details.nexusPageId`` when that is a string. Exact, case-insensitive.
+    3. ``name``: exact, case-insensitive name, only when the manifest records no
+       Steam app id.
+
+    There is no fuzzy matching; a remaster never matches its original by name.
     """
     wanted = {s for s in steam_app_ids if s}
     if wanted:
         hits = [h for h in handlers if wanted & set(h["steam_app_ids"])]
-        return {"match": "steam_app_id" if hits else "none", "handlers": hits}
-    folded = name.casefold()
-    hits = [h for h in handlers if h["name"].casefold() == folded]
-    return {"match": "name" if hits else "none", "handlers": hits}
+        if hits:
+            return {"match": "steam_app_id", "handlers": hits}
+    keys = {k.casefold() for k in (game_id, nexus_page_id) if isinstance(k, str) and k}
+    if keys:
+        hits = [
+            h for h in handlers
+            if keys & {d.casefold() for d in h.get("nexus_domains", [])}
+        ]
+        if hits:
+            return {"match": "nexus_domain", "handlers": hits}
+    if not wanted:
+        folded = name.casefold()
+        hits = [h for h in handlers if h["name"].casefold() == folded]
+        if hits:
+            return {"match": "name", "handlers": hits}
+    return {"match": "none", "handlers": []}
 
 
 def _native_label(native: dict[str, Any]) -> str:
@@ -196,7 +217,12 @@ def collect_coverage() -> dict[str, Any]:
                     failure_reason = type(exc).__name__
                     failure_detail = str(exc)
 
-                native = match_native_handler(steam_ids, name, handlers)
+                details = (manifest.get("game") or {}).get("details") or {}
+                page_id = details.get("nexusPageId")
+                native = match_native_handler(
+                    steam_ids, name, handlers, game_id,
+                    page_id if isinstance(page_id, str) else "",
+                )
                 if result == "fail" and native["handlers"]:
                     result = NATIVE_RESULT
 
@@ -279,8 +305,9 @@ def format_markdown(report: dict[str, Any]) -> str:
     lines.append(
         f"**Native handlers:** {report['native_handler_count']} handlers from the "
         "app's game registry (`discover_games()` -> `games.list`), matched by Steam "
-        "app id (primary or alternate); exact case-insensitive name only when the "
-        "manifest records no Steam app id. No fuzzy matching."
+        "app id (primary or alternate), then the handler's Nexus game domain equal to "
+        "the manifest game id (or recorded `nexusPageId`), then exact case-insensitive "
+        "name only when the manifest records no Steam app id. No fuzzy matching."
     )
     if report["native_load_failures"]:
         failed = ", ".join(
