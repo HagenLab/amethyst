@@ -1,0 +1,56 @@
+name: Conflict markers
+
+# Fail when any tracked file still contains merge-conflict markers -
+# e.g. the leftovers merge 3377b142 left in docs/vortex-bridge.md.
+# Cheap: a git-grep scan only, no build or tests.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conflict-markers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: No conflict markers in tracked files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan tracked files for conflict markers
+        run: |
+          set -u
+          rc=0
+
+          # Git writes "marker label": seven < or > (or seven | for the
+          # diff3 base marker) followed by a space (or end of line in the
+          # empty-label edge case). No legit line of this repo starts
+          # that way; a match here is always a leftover conflict.
+          if git grep -nE '^(<{7}|>{7}|\|{7})( |$)' -- .; then
+            echo "::error title=Conflict markers::tracked files contain leftover merge-conflict markers (<<<<<<< / ||||||| / >>>>>>> lines above); resolve them before merging"
+            rc=1
+          fi
+
+          # A bare ======= line is also an RST / markdown heading underline,
+          # so only count it when the same file also carries an
+          # angle-bracket marker: a real conflict block always does. This
+          # keeps legit underlines from failing the scan.
+          while IFS= read -r -d '' f; do
+            if git grep -qE '^(<{7}|>{7})( |$)' -- "$f"; then
+              echo "::error title=Conflict markers::$f: ======= line inside a conflict block"
+              git grep -nE '^={7}$' -- "$f" || true
+              rc=1
+            fi
+          done < <(git grep -lz -E '^={7}$' -- . || true)
+
+          if [ "$rc" -eq 0 ]; then
+            echo "No conflict markers found in tracked files."
+          fi
+          exit "$rc"
